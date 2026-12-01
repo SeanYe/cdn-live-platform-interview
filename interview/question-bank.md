@@ -130,6 +130,39 @@
 105. Java 线程池并发度过高为什么可能降低吞吐？
 106. CDN 边缘节点如何设计 IRQ、softirq、业务线程和 NUMA 的 CPU 布局？
 
+ 
+## 十二、Linux 虚拟内存、Page Cache 与内存回收
+107. VSZ、RSS、PSS 分别表示什么？为什么 RSS 不能简单相加？
+108. TLB miss 与 page fault 有什么区别？
+109. Minor Fault 与 Major Fault 的区别是什么？如何验证？
+110. mmap 建立映射时是否立即分配所有物理页？
+111. MAP_SHARED 与 MAP_PRIVATE 的写入语义有何区别？
+112. Page Cache 在 buffered read/write 中分别发挥什么作用？
+113. Direct IO 为什么不一定比 buffered IO 快？
+114. write() 成功是否代表数据已持久化？fsync 解决什么问题？
+115. kswapd 与 direct reclaim 有何区别？为什么后者影响请求延迟？
+116. 文件页与匿名页的回收路径有何不同？
+117. 什么是 memory thrashing？如何通过指标识别？
+118. THP 的收益和代价分别是什么？
+119. cgroup v2 memory.high 与 memory.max 有什么区别？
+120. 宿主机仍有可用内存，容器为什么可能被 OOM Kill？
+
+## 十三、Linux 文件系统与块设备 IO
+121. VFS 为什么存在？dentry、inode、struct file 与 FD 分别是什么？
+122. 文件名为什么不等于 inode？硬链接和打开 FD 有什么关系？
+123. unlink 后为什么文件仍可能占用磁盘空间？
+124. Buffered IO、mmap 与 Direct IO 的主要路径和取舍是什么？
+125. 文件系统 journaling 保护什么？为什么不等于应用数据持久化？
+126. write、fdatasync 与 fsync 的语义有何区别？
+127. rename 在什么条件下具备原子可见性？它是否保证断电持久性？
+128. 为什么安全替换文件时还需要考虑父目录 fsync？
+129. Linux Block Layer、bio 与 blk-mq 分别处于什么位置？
+130. df 显示磁盘满而 du 不大，如何定位？
+131. inode 耗尽和数据块耗尽的表现有何不同？
+132. 为什么现代 NVMe 设备不能只用单一队列深度或 %util 判断饱和？
+133. CDN 缓存文件如何避免读者读到半成品？
+134. 并发回源时如何避免旧版本覆盖新版本，并安全淘汰仍被打开的文件？
+
 ## 答题记录模板
 
 ### 题目
