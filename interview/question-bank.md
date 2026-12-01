@@ -180,6 +180,25 @@
 147. 进程 RSS 稳定但宿主机内核内存增长，应该如何排查？
 148. 用户态 malloc 碎片与内核 SLUB 碎片有什么区别？
 
+ 
+## 十五、Linux 主机内存与性能诊断实战
+149. Linux 生产故障排查为什么不能只看 top 和 free？
+150. Load Average 高但 CPU 利用率低，可能有哪些原因？
+151. CPU PSI、CPU utilization 和 Load Average 分别描述什么？
+152. 如何识别容器 CPU quota throttling 对 P99 的影响？
+153. RSS 增长、Page Cache 增长和 Slab 增长应如何区分？
+154. 宿主机内存充足但容器 OOM，如何形成证据链？
+155. MemAvailable 充足为什么仍可能发生高阶页分配失败？
+156. buddyinfo 与 pagetypeinfo 分别帮助判断什么？
+157. 如何区分 reclaim、compaction 和 swap thrashing？
+158. iowait 高是否一定说明磁盘是根因？还需要哪些证据？
+159. 为什么 NVMe 设备不能仅凭 %util 判断饱和？
+160. df 与 du 不一致时如何建立排查顺序？
+161. 网络带宽不高但 softirq CPU 高，如何定位？
+162. NIC drop、softnet drop、qdisc drop 与 socket drop 有什么区别？
+163. 如何把业务 P99 与 CPU、内存、IO、网络指标关联到同一时间线？
+164. 如何设计低风险、可回滚、可验证的线上排障流程？
+
 ## 答题记录模板
 
 ### 题目
