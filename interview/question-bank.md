@@ -58,6 +58,19 @@
 43. 设计一个百万级长连接服务。
 44. 设计一个直播流分发和回源保护系统。
 
+## 七、Linux 进程与资源治理
+45. fork、exec 和 wait 分别负责什么？为什么常见服务启动流程会组合使用它们？
+46. 僵尸进程和孤儿进程有什么区别？如何正确处理 Zombie？
+47. SIGTERM、SIGKILL、SIGCHLD 的语义和使用边界是什么？
+48. 为什么信号处理函数不能随意调用日志、内存分配和加锁函数？
+49. fork/exec 对文件描述符继承有什么影响？CLOEXEC 解决什么问题？
+50. 如何定位 FD 泄漏？RLIMIT_NOFILE 与系统 file-max 有什么区别？
+51. ulimit、systemd LimitNOFILE/TasksMax 和 cgroup v2 分别限制什么？
+52. 如何区分主机全局 OOM 与 cgroup 内存上限触发？
+53. 线程数持续增长可能触发哪些资源限制？如何建立有界并发？
+54. PSI 的 CPU、memory、IO pressure 分别能说明什么问题？
+55. pipe、共享内存、消息队列和 Unix Domain Socket 如何选择？
+
 ## 答题记录模板
 
 ### 题目
