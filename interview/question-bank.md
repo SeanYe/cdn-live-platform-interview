@@ -199,6 +199,24 @@
 163. 如何把业务 P99 与 CPU、内存、IO、网络指标关联到同一时间线？
 164. 如何设计低风险、可回滚、可验证的线上排障流程？
 
+## 十六、Linux 线上故障案例与综合排障
+165. 线上排障时，为什么必须先界定影响范围和时间线？
+166. CPU 总利用率不高但 P99 升高，如何区分 throttling、单核热点和下游阻塞？
+167. 如何使用 cgroup v2 的 cpu.stat 证明容器发生了 CPU throttling？
+168. 进程 RSS 稳定但宿主机 MemAvailable 下降，如何区分 Page Cache 与 Slab 增长？
+169. 如何判断 Dirty/Writeback 增长是否与应用 P99 有因果关系？
+170. df 与 du 不一致时，为什么要同时检查 deleted-open 文件和 inode 使用率？
+171. 带宽未满但 softirq 很高，如何证明瓶颈来自 PPS 而非吞吐？
+172. NIC drop、softnet drop、qdisc drop 和 Socket drop 的观测位置分别是什么？
+173. MemAvailable 充足为什么仍可能出现高阶页分配失败？
+174. Load Average 高而 CPU 不高时，如何定位 D 状态任务及其等待源？
+175. 容器 OOM 但宿主机仍有内存，如何通过 memory.events 和 memory.stat 建立证据链？
+176. NUMA 远端内存访问如何影响吞吐和尾延迟？如何验证？
+177. rename 的原子可见性为什么不等于崩溃后的持久性？
+178. 并发回源时如何防止低版本响应覆盖高版本缓存？
+179. 线上排障为什么不能同时修改多个参数？如何设计灰度和回滚？
+180. 如何把业务 P99、CPU、内存、IO、网络指标组织成一条可验证的因果链？
+
 ## 答题记录模板
 
 ### 题目
