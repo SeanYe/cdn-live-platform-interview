@@ -55,3 +55,4 @@
 ## 课程
 
 - [第二十八课：Linux 性能分析与故障排查实战](lesson-28-linux-performance-analysis-troubleshooting.md)：掌握 CPU、Load Average、内存、Page Cache、磁盘 IO、perf 与 cgroup 指标，定位 CPU 飙高、内存增长、IO wait 和 CDN 节点性能瓶颈。
+- [第五十三课：Linux 进程生命周期、信号与资源限制实战](lesson-53-linux-process-signals-resource-limits.md)：掌握 fork/exec/wait、僵尸与孤儿进程、信号安全、FD 继承与泄漏、RLIMIT、systemd、cgroup v2、OOM 和 PSI。
