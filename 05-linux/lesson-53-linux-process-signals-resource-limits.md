@@ -114,7 +114,7 @@ ps -o pid,ppid,stat,wchan:24,cmd -p <PID>
 | SIGQUIT | 终端退出并可能生成 core | 终止并生成 core |
 | SIGKILL | 强制终止 | 终止，不可捕获/屏蔽 |
 | SIGSTOP | 强制暂停 | 暂停，不可捕获/屏蔽 |
-| SIGCHLD | 子进程状态变化通知 | 忽略/特殊处理，仍需按语义回收子进程 |
+| SIGCHLD | 子进程状态变化通知 | 默认动作是忽略；显式设为 SIG_IGN 或使用 SA_NOCLDWAIT 会改变僵尸回收语义 |
 | SIGHUP | 终端断开或应用约定的重载通知 | 默认终止 |
 
 默认动作会受具体信号和进程上下文影响；SIGKILL、SIGSTOP 不能被捕获、阻塞或忽略。不要把 SIGHUP 在所有程序中都理解为“重载配置”，那是应用约定。
