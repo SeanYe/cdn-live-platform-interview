@@ -249,11 +249,12 @@ func main() {
 		go worker(ctx, jobs, &wg)
 	}
 
+sendLoop:
 	for i := 0; i < 100; i++ {
 		select {
 		case jobs <- Job{ID: i}:
 		case <-ctx.Done():
-			break
+			break sendLoop
 		}
 	}
 	close(jobs)
