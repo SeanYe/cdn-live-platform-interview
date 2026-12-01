@@ -71,6 +71,47 @@
 54. PSI 的 CPU、memory、IO pressure 分别能说明什么问题？
 55. pipe、共享内存、消息队列和 Unix Domain Socket 如何选择？
 
+## 八、Linux 内存管理与虚拟内存
+56. 虚拟地址、物理地址、页表和 TLB 分别解决什么问题？
+57. TLB miss 与 page fault 有什么区别？
+58. Minor Fault 和 Major Fault 分别可能由哪些场景触发？
+59. mmap、MAP_SHARED 和 MAP_PRIVATE 的语义是什么？
+60. Buffered IO 与 Page Cache 是什么关系？Direct IO 一定更快吗？
+61. 脏页为什么需要 writeback？write() 成功是否代表数据已经持久化？
+62. kswapd 与 direct reclaim 有什么区别？为什么会影响请求 P99？
+63. 匿名页、干净文件页和脏文件页分别如何回收？
+64. Swap、memory pressure 与 thrashing 有什么关系？
+65. Buddy allocator 与 Slab/SLUB 分别管理什么？
+66. overcommit、THP 和 NUMA 会带来哪些性能影响？
+67. cgroup v2 的 memory.high 与 memory.max 有什么区别？
+68. 为什么宿主机仍有可用内存，容器也可能触发 OOM？
+69. Go Heap 稳定但 RSS 增长，应该从哪些映射和内存类别排查？
+
+## 九、Linux 文件系统与存储 IO
+70. VFS、dentry、inode、struct file 和 FD 分别是什么？
+71. unlink 后为什么文件仍可能占用磁盘空间？
+72. Buffered IO、mmap 与 Direct IO 的路径和适用边界是什么？
+73. Journaling、fsync 与应用数据持久性之间有什么区别？
+74. rename 的原子可见性与崩溃持久性有什么区别？
+75. df 显示磁盘满但 du 汇总不大，如何排查？
+76. inode 耗尽与数据块耗尽有什么区别？
+77. Linux Block Layer、BIO 和 blk-mq 分别处于什么位置？
+78. 如何设计 CDN 缓存文件的安全发布、淘汰与恢复？
+
+## 十、Linux 网卡数据路径与高 PPS
+79. Linux 网卡接收数据从 DMA 到应用 recv 的主要路径是什么？
+80. RX Ring、Descriptor 和 DMA 分别解决什么问题？
+81. 为什么高 PPS 场景不能简单采用每包一次硬中断？NAPI 如何工作？
+82. NET_RX softirq 与 ksoftirqd 有什么关系？
+83. RSS、RPS、RFS、XPS 的区别是什么？
+84. RSS 为什么不一定能把单条热点流分散到多个 CPU？
+85. GRO、GSO、TSO 和 checksum offload 分别做什么？
+86. RX dropped、softnet dropped、qdisc dropped 和 Socket drop 如何区分？
+87. 为什么带宽不高但 PPS 很高时 CPU 仍可能打满？
+88. 如何定位单核 softirq 100% 而其他 CPU 较空闲？
+89. 增大 RX Ring 是否一定能解决丢包？为什么可能增加延迟？
+90. CDN 边缘节点如何建立网卡队列、CPU、PPS 和业务 P99 的关联监控？
+
 ## 答题记录模板
 
 ### 题目
