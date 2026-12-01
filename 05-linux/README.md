@@ -56,5 +56,7 @@
 
 - [第二十八课：Linux 性能分析与故障排查实战](lesson-28-linux-performance-analysis-troubleshooting.md)：掌握 CPU、Load Average、内存、Page Cache、磁盘 IO、perf 与 cgroup 指标，定位 CPU 飙高、内存增长、IO wait 和 CDN 节点性能瓶颈。
 - [第五十三课：Linux 进程生命周期、信号与资源限制实战](lesson-53-linux-process-signals-resource-limits.md)：掌握 fork/exec/wait、僵尸与孤儿进程、信号安全、FD 继承与泄漏、RLIMIT、systemd、cgroup v2、OOM 和 PSI。
+- [第五十四课：Linux 虚拟内存、Page Cache 与内存回收](lesson-54-linux-virtual-memory-page-cache-reclaim.md)：掌握页表与 TLB、缺页、mmap、Page Cache、脏页回写、kswapd/direct reclaim、THP、NUMA 与 cgroup 内存限制。
+- [第五十五课：Linux 文件系统与块设备 IO 路径](lesson-55-linux-filesystem-block-io-storage-path.md)：掌握 VFS、dentry/inode/FD、Buffered/Direct IO、fsync/rename 持久性、blk-mq 与磁盘空间故障排查。
 - [第五十六课：Linux 网卡收发路径、NAPI 与高 PPS 排障](lesson-56-linux-nic-rx-tx-napi-softirq-rss-high-pps.md)：掌握 NIC RX/TX Ring、DMA、中断、NAPI、softirq、RSS/RPS/RFS/XPS、offload 与高 PPS 丢包定位。
 - [第五十七课：Linux CPU 调度器、多核负载均衡与 CPU 隔离](lesson-57-linux-cpu-scheduler-cfs-eevdf-affinity-numa-cgroup.md)：掌握 CFS/EEVDF、run queue、CPU affinity、NUMA、cgroup CPU quota/throttling、PSI 与 Go/Java 服务调优。
