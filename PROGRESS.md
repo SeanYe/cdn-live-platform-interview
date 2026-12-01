@@ -22,6 +22,7 @@
 | Linux 进程与资源治理 | 未开始 | 0 | — | fork/exec/wait、信号、FD、RLIMIT、cgroup 与 OOM |
 | Linux 主机性能诊断实战 | 未开始 | 0 | — | CPU/PSI、cgroup、RSS/Page Cache/Slab、Buddy、存储 IO、网络丢包与统一时间线 |
 | Linux 线上故障案例与综合模拟面试 | 未开始 | 0 | — | 影响界定、时间线、假设树、CPU/内存/IO/网络证据链、灰度回滚与综合表达 |
+| Linux 与 Go/Java 运行时联动排障 | 未开始 | 0 | — | GMP/JVM 线程、GC、堆外内存、RSS/PSS、cgroup、CPU/网络与业务 P99 证据链 |
 | Linux 虚拟内存与回收 | 未开始 | 0 | — | 页表、缺页、Page Cache、writeback、reclaim、swap、cgroup memory |
 | Linux 文件系统与存储 IO | 未开始 | 0 | — | VFS、inode/dentry、extent、fsync、rename、块层、inode 与 deleted-open 排障 |
 | Linux 网卡数据路径与高 PPS | 未开始 | 0 | — | NIC RX/TX Queue、DMA、NAPI、softirq、RSS/RPS/RFS/XPS、offload 与丢包定位 |
