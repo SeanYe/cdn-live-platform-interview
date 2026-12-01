@@ -21,6 +21,7 @@
 - [第六十四课：分布式熔断、服务隔离与故障恢复机制](lesson-64-distributed-circuit-breaker-bulkhead-failure-recovery.md)：掌握熔断状态机、错误分类、实例本地熔断、Bulkhead、Deadline、重试协作与渐进恢复。
 - [第六十五课：分布式幂等、去重与重试安全](lesson-65-distributed-idempotency-deduplication-retry-safety.md)：掌握幂等键、请求摘要、并发去重、事务边界、Outbox、租约与结果对账。
 - [第六十六课：分布式事务、Saga 与补偿机制](lesson-66-distributed-transactions-saga-compensation.md)：掌握 Saga 编排/协同、补偿、TCC、Outbox、事务消息、2PC 与流程恢复。
+- [第六十八课：分布式配置管理、动态配置与安全变更发布](lesson-68-distributed-configuration-dynamic-config-safe-rollout.md)：掌握配置版本、Schema 校验、发布状态机、灰度门禁、原子加载、离线收敛、审计与回滚。
 - [第六十七课：分布式任务调度、延迟任务与可靠执行](lesson-67-distributed-scheduling-delayed-tasks-reliable-execution.md)：掌握任务状态机、原子领取、租约与 fencing token、延迟队列、分片、重试、misfire 和故障恢复。
 
 ## 模块边界
