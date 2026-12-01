@@ -6,7 +6,7 @@
 
 ## 模块边界
 
-本模块关注 Linux 主机与内核层面的进程调度、内存管理、文件系统、资源限制、块设备 IO、cgroup 和系统级性能排障。TCP/IP、HTTP、TLS、QUIC，以及面向网络服务开发的 Socket 生命周期、非阻塞 IO、epoll 就绪通知和 TCP 收发路径归入 [03 网络协议](../03-network/README.md)；本模块仅从主机资源与内核观测角度引用这些机制，不重复讲解网络 IO 编程。Kubernetes Pod、容器资源治理和集群网络行为归入 [11 云原生](../11-cloud-native/README.md)。
+本模块关注 Linux 主机与内核层面的进程调度、内存管理、文件系统、资源限制、块设备 IO、网卡驱动收发路径、NAPI、softirq、队列分流和系统级性能排障。TCP/IP、HTTP、TLS、QUIC、Socket API、非阻塞 IO 与 epoll 就绪通知归入 [03 网络协议](../03-network/README.md)；本模块不重复协议语义和 Socket 编程，而是分析 NIC、驱动、DMA、IRQ/NAPI、softirq 到内核协议栈入口的主机侧处理路径。Kubernetes Pod、容器资源治理和集群网络行为归入 [11 云原生](../11-cloud-native/README.md)。
 
 ## 核心知识
 - 进程、线程、上下文切换、信号和 IPC。
@@ -17,7 +17,7 @@
 - select、poll、epoll；LT/ET。
 - Reactor/Proactor。
 - sendfile、splice、零拷贝。
-- TCP Socket 缓冲区和内核网络栈基础。
+- NIC RX/TX Queue、DMA、NAPI、softirq、RSS/RPS/RFS/XPS 与高 PPS 排障。
 
 ## 常用工具
 | 工具 | 用途 |
