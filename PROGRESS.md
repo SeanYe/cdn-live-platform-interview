@@ -20,6 +20,7 @@
 | Go 网络编程 | 未开始 | 0 | — | |
 | Linux IO / Epoll | 未开始 | 0 | — | |
 | Linux 进程与资源治理 | 未开始 | 0 | — | fork/exec/wait、信号、FD、RLIMIT、cgroup 与 OOM |
+| Linux 主机性能诊断实战 | 未开始 | 0 | — | CPU/PSI、cgroup、RSS/Page Cache/Slab、Buddy、存储 IO、网络丢包与统一时间线 |
 | Linux 虚拟内存与回收 | 未开始 | 0 | — | 页表、缺页、Page Cache、writeback、reclaim、swap、cgroup memory |
 | Linux 文件系统与存储 IO | 未开始 | 0 | — | VFS、inode/dentry、extent、fsync、rename、块层、inode 与 deleted-open 排障 |
 | Linux 网卡数据路径与高 PPS | 未开始 | 0 | — | NIC RX/TX Queue、DMA、NAPI、softirq、RSS/RPS/RFS/XPS、offload 与丢包定位 |
