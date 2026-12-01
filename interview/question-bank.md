@@ -112,6 +112,24 @@
 89. 增大 RX Ring 是否一定能解决丢包？为什么可能增加延迟？
 90. CDN 边缘节点如何建立网卡队列、CPU、PPS 和业务 P99 的关联监控？
 
+## 十一、Linux CPU 调度、多核与隔离
+91. Linux 调度器的调度对象是什么？进程和线程如何参与调度？
+92. Linux 常见调度类有哪些？SCHED_OTHER、SCHED_FIFO、SCHED_RR 有何区别？
+93. CFS 的 vruntime 和权重分别表达什么？
+94. EEVDF 相比传统 CFS 公平调度思路有什么演进？
+95. per-CPU run queue 有什么好处？任务为什么会迁移？
+96. 上下文切换为什么可能损害缓存局部性？
+97. CPU affinity、cpuset 和 IRQ affinity 有什么区别？
+98. 为什么绑核不一定提高性能？
+99. NUMA 的本地内存和远端内存访问有什么差异？
+100. cgroup v2 的 cpu.max 与 cpu.weight 有什么区别？
+101. CPU throttling 为什么会造成周期性 P99 延迟尖峰？
+102. CPU PSI 与 CPU 利用率、Load Average 有什么区别？
+103. 如何定位主机 CPU 不高但容器业务延迟很高？
+104. Go 的 GOMAXPROCS 与容器 CPU quota 有什么关系？
+105. Java 线程池并发度过高为什么可能降低吞吐？
+106. CDN 边缘节点如何设计 IRQ、softirq、业务线程和 NUMA 的 CPU 布局？
+
 ## 答题记录模板
 
 ### 题目
