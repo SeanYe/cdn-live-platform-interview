@@ -61,4 +61,5 @@
 - [第五十七课：Linux CPU 调度器、多核负载均衡与 CPU 隔离](lesson-57-linux-cpu-scheduler-cfs-eevdf-affinity-numa-cgroup.md)：掌握 CFS/EEVDF、run queue、CPU affinity、NUMA、cgroup CPU quota/throttling、PSI 与 Go/Java 服务调优。
 - [第五十八课：Linux Buddy Allocator、Slab/SLUB 与内存碎片治理](lesson-58-linux-buddy-slab-slub-fragmentation.md)：掌握页级与对象级分配、Buddy order、per-CPU cache、GFP 上下文、reclaim/compaction、NUMA 与内核内存排障。
 - [第五十九课：Linux 主机内存与性能诊断实战](lesson-59-linux-host-memory-performance-diagnostics.md)：串联 CPU、PSI、cgroup、虚拟内存、Page Cache、Buddy/SLUB、存储 IO、网卡软中断与业务 P99，建立可验证、可回滚的排障流程。
+- [第六十课：Linux 线上故障案例库与综合模拟面试](lesson-60-linux-production-incident-casebook-mock-interview.md)：通过十类典型故障训练影响界定、指标采集、假设验证、风险控制与面试表达。
 
