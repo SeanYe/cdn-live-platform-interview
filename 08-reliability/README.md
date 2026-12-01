@@ -19,6 +19,7 @@
 
 - [第六十三课：高并发服务过载保护、限流、排队与负载削减](lesson-63-overload-protection-rate-limiting-backpressure.md)：掌握令牌桶、并发限制、有界队列、背压、负载削减、隔离舱、熔断、重试预算与分布式配额。
 - [第六十四课：分布式熔断、服务隔离与故障恢复机制](lesson-64-distributed-circuit-breaker-bulkhead-failure-recovery.md)：掌握熔断状态机、错误分类、实例本地熔断、Bulkhead、Deadline、重试协作与渐进恢复。
+- [第六十五课：分布式幂等、去重与重试安全](lesson-65-distributed-idempotency-deduplication-retry-safety.md)：掌握幂等键、请求摘要、并发去重、事务边界、Outbox、租约与结果对账。
 ## 模块边界
 
 本模块沉淀跨技术栈的稳定性设计方法：限流、熔断、降级、重试、幂等、隔离、容灾、发布风险控制与恢复决策。监控指标、日志、追踪和告警平台的建设归入 [07 监控与可观测性](../07-monitoring/README.md)；Kubernetes 上的 Helm/GitOps 交付、渐进式发布、多集群切换，以及 Pod、节点和控制器的具体操作归入 [11 云原生](../11-cloud-native/README.md)。因此，08 负责定义发布安全条件、暂停/回滚判据、故障切换原则和恢复验收目标；11 负责对应平台机制与命令。
