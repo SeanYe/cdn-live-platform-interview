@@ -217,6 +217,24 @@
 179. 线上排障为什么不能同时修改多个参数？如何设计灰度和回滚？
 180. 如何把业务 P99、CPU、内存、IO、网络指标组织成一条可验证的因果链？
 
+## 十七、Linux 与 Go/Java 运行时联动排障
+181. Go 的 G、M、P 分别是什么？它们与 Linux 线程的关系是什么？
+182. Goroutine 数量增长为什么不一定意味着 OS 线程数同比增长？
+183. Go Heap 使用下降但 RSS 不下降，应该检查哪些指标和内存类别？
+184. 如何区分 Go goroutine 泄漏、线程阻塞和下游连接池耗尽？
+185. JVM 的 `-Xmx` 为什么不能代表 Java 进程的总内存上限？
+186. Java Heap 稳定但 RSS 增长，如何排查 Direct Buffer、Metaspace、线程栈和 JNI？
+187. Native Memory Tracking 能提供什么信息？为什么必须在启动时启用？
+188. 如何判断 GC pause 与 P99 上升是否存在因果关系？
+189. CPU profile 没有明显热点，但主机 CPU 很高，可能是什么原因？
+190. 如何通过 cgroup v2 的 cpu.stat 识别 Go/Java 容器 throttling？
+191. 如何把线程 dump / goroutine profile 与 Linux 线程状态关联起来？
+192. 为什么线程数增长、CPU 不高仍可能造成请求排队？
+193. 如何区分应用层连接池等待、Socket 队列堆积和网络 softirq 瓶颈？
+194. Direct IO、Direct Buffer 和 Go runtime 内存释放是同一个概念吗？
+195. 如何设计一个能区分运行时 GC、CPU quota 和内核回收影响的对照实验？
+196. Go/Java 服务线上排障时，如何构建从业务 P99 到 Linux 内核的统一证据链？
+
 ## 答题记录模板
 
 ### 题目
