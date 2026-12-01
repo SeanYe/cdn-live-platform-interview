@@ -26,6 +26,7 @@
 | Go/Java 容量建模与性能压测 | 未开始 | 0 | — | Little's Law、CPU/内存/网络预算、并发边界、开环/闭环压测、容量拐点与 N+1 集群估算 |
 | 高并发服务过载保护与背压 | 未开始 | 0 | — | 令牌桶、并发限制、有界队列、背压、负载削减、隔离舱、熔断、重试预算与分布式配额 |
 | 分布式熔断与故障恢复 | 未开始 | 0 | — | Closed/Open/Half-Open、失败分类、慢调用熔断、Bulkhead、Deadline、重试预算、半开探测与渐进恢复 |
+| 分布式幂等与去重 | 未开始 | 0 | — | 幂等键、请求摘要、唯一约束、状态机、事务边界、Outbox、消息去重、租约与对账 |
 | Linux 虚拟内存与回收 | 未开始 | 0 | — | 页表、缺页、Page Cache、writeback、reclaim、swap、cgroup memory |
 | Linux 文件系统与存储 IO | 未开始 | 0 | — | VFS、inode/dentry、extent、fsync、rename、块层、inode 与 deleted-open 排障 |
 | Linux 网卡数据路径与高 PPS | 未开始 | 0 | — | NIC RX/TX Queue、DMA、NAPI、softirq、RSS/RPS/RFS/XPS、offload 与丢包定位 |
