@@ -59,3 +59,4 @@
 - [第五十四课：Linux 虚拟内存、Page Cache 与内存回收机制](lesson-54-linux-virtual-memory-page-cache-reclaim.md)：掌握虚拟地址、页表、TLB、缺页异常、mmap、脏页回写、kswapd、direct reclaim、swap、THP、NUMA 与 cgroup 内存压力。
 - [第五十五课：Linux 文件系统、块设备与存储 IO 路径](lesson-55-linux-filesystem-block-io-storage-path.md)：掌握 VFS、dentry/inode、buffered/direct IO、extent、fsync、rename、块层、inode 耗尽与缓存盘故障治理。
 - [第五十六课：Linux 网卡收发路径、NAPI 与高 PPS 排障](lesson-56-linux-nic-rx-tx-napi-softirq-rss-high-pps.md)：掌握 NIC RX/TX Ring、DMA、中断、NAPI、softirq、RSS/RPS/RFS/XPS、offload 与高 PPS 丢包定位。
+- [第五十七课：Linux CPU 调度器、多核负载均衡与 CPU 隔离](lesson-57-linux-cpu-scheduler-cfs-eevdf-affinity-numa-cgroup.md)：掌握 CFS/EEVDF、run queue、CPU affinity、NUMA、cgroup CPU quota/throttling、PSI 与 Go/Java 服务调优。
