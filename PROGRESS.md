@@ -29,6 +29,7 @@
 | 分布式幂等与去重 | 未开始 | 0 | — | 幂等键、请求摘要、唯一约束、状态机、事务边界、Outbox、消息去重、租约与对账 |
 | 分布式事务与 Saga | 未开始 | 0 | — | 本地事务边界、Saga 编排/协同、补偿、TCC、Outbox、事务消息、2PC、流程恢复与对账 |
 | 分布式任务调度与可靠执行 | 未开始 | 0 | — | 任务状态机、原子领取、租约与 fencing token、延迟队列、分片、重试预算、misfire、死信与恢复 |
+| 分布式配置管理与安全发布 | 未开始 | 0 | — | 不可变版本、Schema 校验、推拉分发、原子加载、灰度门禁、离线收敛、权限审计与回滚 |
 | Linux 虚拟内存与回收 | 未开始 | 0 | — | 页表、缺页、Page Cache、writeback、reclaim、swap、cgroup memory |
 | Linux 文件系统与存储 IO | 未开始 | 0 | — | VFS、inode/dentry、extent、fsync、rename、块层、inode 与 deleted-open 排障 |
 | Linux 网卡数据路径与高 PPS | 未开始 | 0 | — | NIC RX/TX Queue、DMA、NAPI、softirq、RSS/RPS/RFS/XPS、offload 与丢包定位 |
