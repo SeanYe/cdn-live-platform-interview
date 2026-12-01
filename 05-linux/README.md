@@ -1,0 +1,57 @@
+# 05 Linux 系统
+
+## 学习目标
+
+能够解释 Linux 进程、内存、文件描述符、网络 IO 和常见性能指标，并形成可执行的故障排查路径。
+
+## 模块边界
+
+本模块关注 Linux 主机与内核层面的进程调度、内存管理、文件系统、资源限制、块设备 IO、cgroup 和系统级性能排障。TCP/IP、HTTP、TLS、QUIC，以及面向网络服务开发的 Socket 生命周期、非阻塞 IO、epoll 就绪通知和 TCP 收发路径归入 [03 网络协议](../03-network/README.md)；本模块仅从主机资源与内核观测角度引用这些机制，不重复讲解网络 IO 编程。Kubernetes Pod、容器资源治理和集群网络行为归入 [11 云原生](../11-cloud-native/README.md)。
+
+## 核心知识
+- 进程、线程、上下文切换、信号和 IPC。
+- 用户态/内核态、系统调用。
+- 虚拟内存、页表、缺页、Page Cache、mmap。
+- 文件描述符、软硬限制、资源耗尽。
+- 阻塞 IO、非阻塞 IO、IO 多路复用、异步 IO。
+- select、poll、epoll；LT/ET。
+- Reactor/Proactor。
+- sendfile、splice、零拷贝。
+- TCP Socket 缓冲区和内核网络栈基础。
+
+## 常用工具
+| 工具 | 用途 |
+|---|---|
+| top / htop | CPU、内存、进程 |
+| free | 内存与 Swap |
+| vmstat | 运行队列、上下文切换、内存 |
+| iostat | 磁盘 IO |
+| pidstat | 进程级资源 |
+| sar | 历史系统指标 |
+| perf | CPU 性能分析 |
+| strace | 系统调用跟踪 |
+| lsof | 文件和 Socket 占用 |
+| ss | Socket 状态 |
+| dmesg | 内核日志 |
+
+## 排障顺序
+
+1. 明确故障时间、影响范围和症状。
+2. 看 CPU、Load、运行队列和上下文切换。
+3. 看内存、Swap、OOM 和 Page Cache。
+4. 看磁盘延迟、吞吐和 IO wait。
+5. 看网卡吞吐、丢包、错误和 TCP 重传。
+6. 看 FD、Socket 状态、连接队列。
+7. 结合日志、strace、perf 或抓包缩小根因。
+
+## 自测问题
+
+1. Epoll LT 与 ET 有何区别？
+2. 为什么 ET 模式通常要求非阻塞 IO 并循环读写直到 EAGAIN？
+3. sendfile 减少了哪些数据拷贝？
+4. 如何定位 FD 泄漏和端口耗尽？
+5. Load Average 高但 CPU 不高可能是什么原因？
+
+## 课程
+
+- [第二十八课：Linux 性能分析与故障排查实战](lesson-28-linux-performance-analysis-troubleshooting.md)：掌握 CPU、Load Average、内存、Page Cache、磁盘 IO、perf 与 cgroup 指标，定位 CPU 飙高、内存增长、IO wait 和 CDN 节点性能瓶颈。

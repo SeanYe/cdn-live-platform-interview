@@ -1,0 +1,80 @@
+# 04 Go 系统研发
+
+## 学习目标
+
+能够使用 Go 设计、实现和诊断高并发网络服务与分布式系统，覆盖语言运行时、网络编程、工程化、可靠性、数据与缓存、服务治理和生产故障处理。Kubernetes 平台及其云原生生态统一归入 [11 云原生](../11-cloud-native/README.md)。
+
+## 模块边界
+
+本模块关注 Go 应用自身的语言机制、运行时、并发模型、网络编程和工程实践。容器编排、Kubernetes API/控制器、集群网络、存储、调度器、GitOps、Service Mesh 与 KEDA 等平台级主题统一放在 [11-cloud-native](../11-cloud-native/README.md)。Go 程序在 Kubernetes 中的信号处理、资源限制和优雅终止等应用侧实现仍可作为 Go 知识点引用，平台行为以云原生模块为准。
+
+## 语言与运行时
+- GMP、工作窃取、系统调用与抢占。
+- Goroutine 生命周期与栈增长。
+- Channel、Select、Mutex、RWMutex、Atomic。
+- Context 取消传播、超时与资源释放。
+- Go Memory Model、数据竞争与 happens-before。
+- Map 并发安全、Slice 扩容与逃逸分析。
+- GC 三色标记、写屏障、GC pacing。
+- mcache、mcentral、mheap 的基本分工。
+
+## 网络编程
+- net/http 服务端生命周期。
+- TCP/UDP Socket 编程。
+- Runtime netpoller 与 Epoll/Kqueue/IOCP。
+- 长连接管理、读写超时、心跳。
+- 连接池、缓冲区复用、背压。
+- 优雅关闭、连接排空和资源回收。
+
+## 高并发设计
+- 限流、熔断、降级。
+- 有界队列与背压。
+- Worker Pool、批处理。
+- 超时、重试、指数退避和抖动。
+- 幂等、去重、并发安全。
+- FD、内存、Goroutine 和连接数容量估算。
+
+## 性能诊断
+- pprof：CPU、Heap、Goroutine、Block、Mutex。
+- runtime trace。
+- benchmark、benchstat。
+- 火焰图、逃逸分析。
+- GC、锁竞争、内存分配和 Goroutine 泄漏。
+
+## 自测问题
+
+1. Go 网络 IO 为什么不会让每个连接永久占用一个操作系统线程？
+2. Goroutine 泄漏常见原因和定位方式是什么？
+3. 如何设计有界并发的任务处理系统？
+4. 如何实现 TCP 长连接服务的优雅关闭？
+5. 如何从 pprof 判断 CPU、内存和锁竞争瓶颈？
+
+
+## 课程
+
+- [第二十九课：Go Runtime 深入——GMP 调度、GC、内存管理与高并发实战](lesson-29-go-runtime-gmp-gc-memory-concurrency.md)：掌握 G/M/P 调度、Work Stealing、抢占、goroutine 生命周期、Netpoller/epoll、TCP 连接状态、FD/Socket、百万连接内存估算、mcache/mcentral/mheap、Tiny/Small/Large 分配、逃逸分析、三色标记与写屏障、GOGC/GOMEMLIMIT、sync.Pool、Mutex/RWMutex、Atomic/CAS、ABA、False Sharing，以及 benchmark、CPU/Heap/Allocs/Mutex/Block/Goroutine pprof、Execution Trace、runtime/metrics、RED/USE、Histogram、标签基数治理与 CDN Edge 生产可观测性。
+
+- [第三十课：Go 高并发网络服务设计与性能调优实战](lesson-30-go-high-concurrency-network-service-tuning.md)：掌握容量估算、HTTP 连接管理、连接池、有界并发、背压、限流熔断、缓存、优雅关闭、可观测性与压测调优；进阶覆盖队列容量推导、多租户公平性、noisy neighbor 隔离、过载保护状态机、重试预算与故障演练。
+- [第三十一课：Go 服务工程化、可靠性与生产交付](lesson-31-go-production-engineering-reliability-delivery.md)：掌握配置管理与原子切换、依赖隔离、API 兼容、灰度发布与回滚、健康检查、生命周期、安全工程、可复现构建、Runbook，以及 CDN 控制面/数据面职责与配置发布闭环。
+- [第三十二课：Go 分布式任务处理与事件驱动架构实战](lesson-32-go-distributed-task-processing-event-driven-architecture.md)：掌握消息投递语义、幂等消费、分区顺序、消费者组与 Offset、有限重试和 DLQ、Outbox、Saga、分布式任务租约、Schema 演进、Go Worker 设计，以及 CDN 配置发布任务编排与可观测性。
+- [第三十三课：Go RPC 与 gRPC 服务通信及韧性设计](lesson-33-go-rpc-grpc-service-communication-resilience.md)：掌握 HTTP 与 gRPC 选型、Protobuf 契约演进、Deadline 传播、重试与幂等、服务发现、负载均衡、连接复用、Streaming RPC、过载隔离、安全和优雅关闭。
+- [第三十四课：Go 服务安全——认证、授权、密钥管理与安全边界](lesson-34-go-security-authentication-authorization-secrets.md)：掌握 JWT 校验、RBAC/ABAC、资源级授权、多租户隔离、CSRF/CORS、密钥轮换、密码存储、注入与 SSRF 防护、供应链安全和审计响应。
+- [第三十五课：Go 测试体系与质量工程实战](lesson-35-go-testing-quality-engineering.md)：掌握单元/集成/契约/端到端测试、表驱动测试、依赖替身、HTTP/数据库/消息/gRPC 测试、竞态检测、Fuzz、Benchmark、压测、故障注入和 CI 质量门禁。
+
+- [第三十六课：Go 可观测性与 SRE 实战——Metrics、Logs、Traces、告警与 SLO](lesson-36-go-observability-sre-slo-alerting.md)：掌握 RED/USE、Prometheus 指标建模与 PromQL、Histogram 分位数、OpenTelemetry 链路传播、结构化日志、采样、告警治理、SLI/SLO、错误预算、Burn Rate 和 CDN 配置发布可观测性。
+- [第三十七课：Go 数据库工程实战——database/sql、事务、连接池与 SQL 性能](lesson-37-go-database-engineering-sql-transactions-connection-pools.md)：掌握 database/sql 生命周期、连接池容量、Context 超时、事务隔离、锁与死锁、幂等重试、索引和执行计划、分页、批量写入、集成测试及 Schema 安全迁移。
+- [第三十八课：Go 缓存工程实战——Redis、缓存一致性、淘汰策略与热点治理](lesson-38-go-cache-engineering-redis-consistency-eviction-hotkeys.md)：掌握多级缓存、Cache-Aside 等读写模式、缓存一致性窗口、穿透/击穿/雪崩、热点 Key、TTL 与淘汰、Redis 数据结构、Go 缓存访问层、故障降级和 CDN 缓存观测。
+
+- [第三十九课：Go 分布式系统设计——一致性、分布式锁、租约与故障恢复](lesson-39-go-distributed-systems-consistency-locks-leases-recovery.md)：掌握部分失败与超时语义、一致性模型、CAP/PACELC、Raft 基础、分布式锁安全边界、租约与 Fencing Token、Go 并发协调，以及故障恢复和 CDN 配置分发案例。
+
+- [第四十课：Go 软件架构设计——分层架构、领域建模与依赖治理](lesson-40-go-software-architecture-ddd-clean-architecture.md)：掌握模块化单体、分层与依赖倒置、DDD 战略/战术设计、聚合边界、Go 包设计、事务边界、依赖装配、架构测试及 CDN 配置发布领域建模。
+
+- [第四十一课：Go API 设计实战——HTTP、REST、契约治理与版本演进](lesson-41-go-api-design-http-rest-openapi-versioning.md)：掌握 REST 资源建模、HTTP 方法与状态码、请求校验、分页、幂等键、ETag 条件更新、OpenAPI、兼容性演进、Go Handler、中间件、限流与 CDN 控制面 API 设计。
+
+
+
+
+
+## 可运行实验
+
+- [Go 高并发网络服务实验室](../06-go-high-concurrency-lab/README.md)：将高并发服务设计落成代码，支持 go test、race 检查与 hey/wrk 压测。
