@@ -163,6 +163,23 @@
 133. CDN 缓存文件如何避免读者读到半成品？
 134. 并发回源时如何避免旧版本覆盖新版本，并安全淘汰仍被打开的文件？
 
+ 
+## 十四、Linux Buddy Allocator、Slab/SLUB 与内存碎片
+135. Buddy Allocator 管理的基本单位是什么？order 0 和 order 3 分别代表多少页？
+136. Buddy allocator 如何拆分和合并伙伴块？
+137. 什么是内部碎片与外部碎片？二者如何区分？
+138. Slab/SLUB 解决什么问题？它与 Buddy Allocator 是什么关系？
+139. 为什么内核需要 kmem_cache，而不是所有对象都直接申请页？
+140. per-CPU freelist 如何降低分配竞争？可能带来什么观测偏差？
+141. GFP_KERNEL 与 GFP_ATOMIC 的使用上下文有何区别？
+142. 为什么高阶页申请可能在 MemAvailable 充足时失败？
+143. reclaim 与 compaction 的目标有何不同？
+144. THP 为什么可能受到外部碎片和 compaction 影响？
+145. SReclaimable 与 SUnreclaim 分别代表什么？
+146. 如何使用 buddyinfo、pagetypeinfo 和 slabtop 定位内存问题？
+147. 进程 RSS 稳定但宿主机内核内存增长，应该如何排查？
+148. 用户态 malloc 碎片与内核 SLUB 碎片有什么区别？
+
 ## 答题记录模板
 
 ### 题目
