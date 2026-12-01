@@ -63,4 +63,5 @@
 - [第五十九课：Linux 主机内存与性能诊断实战](lesson-59-linux-host-memory-performance-diagnostics.md)：串联 CPU、PSI、cgroup、虚拟内存、Page Cache、Buddy/SLUB、存储 IO、网卡软中断与业务 P99，建立可验证、可回滚的排障流程。
 - [第六十课：Linux 线上故障案例库与综合模拟面试](lesson-60-linux-production-incident-casebook-mock-interview.md)：通过十类典型故障训练影响界定、指标采集、假设验证、风险控制与面试表达。
 - [第六十一课：Linux 与 Go/Java 服务性能联动排障](lesson-61-linux-go-java-runtime-performance-diagnostics.md)：串联 Go GMP、JVM、GC、线程、堆外内存、cgroup、CPU/内存/网络指标与业务 P99。
+- [第六十二课：Go/Java 高并发服务容量建模与性能压测](lesson-62-go-java-capacity-modeling-load-testing.md)：掌握 Little's Law、单机资源预算、Go/Java 并发边界、开环/闭环压测、容量拐点与 N+1 集群容量推导。
 
