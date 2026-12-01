@@ -24,6 +24,7 @@
 | Linux 文件系统与存储 IO | 未开始 | 0 | — | VFS、inode/dentry、extent、fsync、rename、块层、inode 与 deleted-open 排障 |
 | Linux 网卡数据路径与高 PPS | 未开始 | 0 | — | NIC RX/TX Queue、DMA、NAPI、softirq、RSS/RPS/RFS/XPS、offload 与丢包定位 |
 | Linux CPU 调度与隔离 | 未开始 | 0 | — | CFS/EEVDF、run queue、CPU affinity、NUMA、cpu.max、throttling、PSI |
+| Linux 内存分配器与碎片 | 未开始 | 0 | — | Buddy order、Slab/SLUB、per-CPU cache、GFP、reclaim/compaction、NUMA 与内核内存增长 |
 | CDN 调度 | 未开始 | 0 | — | |
 | 监控与可观测性 | 未开始 | 0 | — | |
 | 高可用与稳定性 | 未开始 | 0 | — | |
