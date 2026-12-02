@@ -37,6 +37,7 @@
 | 分布式数据库高可用与数据恢复 | 未开始 | 0 | — | RPO/RTO、复制 ACK 与 WAL 位点、仲裁和 fencing、故障切换、旧主重建、备份、PITR 与恢复演练 |
 | 分布式数据库性能与容量治理 | 未开始 | 0 | — | SLO、工作负载建模、Little's Law、执行计划、锁与 IO 诊断、连接池容量、压测方法与优化验证 |
 | 分布式数据库数据建模与 Schema 演进 | 未开始 | 0 | — | 访问模式建模、分布式约束、Expand-and-contract、大表回填、在线 DDL 锁风险、版本兼容、数据对账与安全切换 |
+| 分布式数据库备份与 PITR 恢复治理 | 未开始 | 0 | — | RPO/RTO、逻辑/物理备份、跨故障域与不可变副本、WAL/binlog 连续归档、PITR、恢复验收与灾备演练 |
 | Linux 虚拟内存与回收 | 未开始 | 0 | — | 页表、缺页、Page Cache、writeback、reclaim、swap、cgroup memory |
 | Linux 文件系统与存储 IO | 未开始 | 0 | — | VFS、inode/dentry、extent、fsync、rename、块层、inode 与 deleted-open 排障 |
 | Linux 网卡数据路径与高 PPS | 未开始 | 0 | — | NIC RX/TX Queue、DMA、NAPI、softirq、RSS/RPS/RFS/XPS、offload 与丢包定位 |
