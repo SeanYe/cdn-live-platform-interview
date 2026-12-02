@@ -49,6 +49,23 @@ GOMAXPROCS 限制同时执行 Go 代码的 P 数量，不等于 goroutine 数量
 
 ### 2.2 调度基本路径
 
+~~~mermaid
+flowchart TD
+  G["可运行的 G"] --> L["P 的本地运行队列"]
+  L --> M["持有 P 的 M 执行 G"]
+  L -. "本地队列为空" .-> Q["全局运行队列"]
+  Q --> M
+  O["其他 P 的本地队列"] -. "Work Stealing" .-> M
+  N["Netpoller：IO 就绪事件"] --> R["等待中的 G 重新变为 Runnable"]
+  R --> L
+  M --> B{"G 是否阻塞？"}
+  B -- "是：channel / lock / IO" --> W["G 进入等待状态"]
+  W --> N
+  B -- "否：继续执行或结束" --> L
+~~~
+
+图示是调度路径的概念模型，不代表每次调度都按固定顺序访问所有队列；实际路径会受 syscall、抢占、定时器和 runtime 版本影响。
+
 1. 创建 goroutine：runtime 创建 G，将其放入当前 P 的本地运行队列；队列满时可能转移一批任务到全局队列。
 2. M 持有 P：M 从 P 的本地队列获取可运行 G。
 3. 本地队列为空：尝试从全局队列、网络轮询器或其他 P 获取工作。
@@ -169,6 +186,21 @@ Go 网络库通常将非阻塞 socket 与 runtime netpoller 配合：IO 尚未�
 
 ### 5.1 分层模型
 
+~~~mermaid
+flowchart TD
+  A["业务分配请求"] --> B{"对象大小与分配路径"}
+  B -- "小对象" --> C["P 关联的 mcache"]
+  C -- "当前 span 有空闲槽位" --> D["从 span 分配对象"]
+  C -- "当前 span 不满足" --> E["向 mcentral 获取 span"]
+  E -- "中心缓存不足" --> F["mheap 管理堆 span"]
+  B -- "较大对象" --> F
+  F --> G["向运行时 / OS 管理内存"]
+  D --> H["对象交给业务代码"]
+  G --> H
+~~~
+
+图示强调常见分配层级与缓存补充关系；具体大小阈值、span class 和大对象路径属于 runtime 实现细节，会随 Go 版本变化。
+
 | 层级 | 主要职责 |
 |---|---|
 | mcache | P 相关的快速小对象分配缓存路径 |
@@ -214,6 +246,19 @@ go build -gcflags="-m=2" ./...
 Go GC 主要回收堆上不可达对象，降低手动管理内存的负担。GC 并非零成本：它消耗 CPU、扫描内存，并可能产生短暂 STW 阶段。
 
 ### 6.2 三色标记抽象
+
+~~~mermaid
+flowchart LR
+  R["GC Roots"] --> G["灰色对象：已发现，待扫描"]
+  G -->|"扫描引用"| B["黑色对象：已扫描"]
+  G -->|"发现新引用"| G
+  B -. "应用并发修改引用" .-> W["写屏障参与维护标记不变式"]
+  W -. "避免漏标可达对象" .-> G
+  W --> X["标记终止时仍为白色"]
+  X --> Y["可回收对象"]
+~~~
+
+该图是三色抽象，不是 Go 某一版本写屏障算法的逐指令流程。核心问题是：并发标记期间应用可能改变引用关系，写屏障需要保证标记结束时不会把仍可达的对象误判为垃圾。
 
 - 白色：尚未确认可达的对象；标记结束后仍为白色的对象可回收。
 - 灰色：已发现可达，但其引用尚未扫描完成。
@@ -301,6 +346,20 @@ Go 1.26 还提供实验性的 goroutine leak profile：
 不要把 channel 当成“天然线程安全的万能队列”。共享状态可用锁保护；通信可用 channel；选择应由数据所有权和性能测量决定。
 
 ### 7.2 Happens-before 与数据竞争
+
+~~~mermaid
+sequenceDiagram
+  participant A as Goroutine A
+  participant M as Mutex
+  participant B as Goroutine B
+  A->>A: 写入共享状态 x
+  A->>M: Unlock
+  M-->>B: 后续成功 Lock 返回
+  B->>B: 读取共享状态 x
+  Note over A,B: Unlock synchronizes-before 后续成功 Lock；写入 happens-before 读取
+~~~
+
+这条链路说明锁如何建立可见性：仅仅“先写、后读”不够，必须存在同步关系。channel send/receive、原子操作等也有各自明确的同步规则，不能只凭时间先后推断 happens-before。
 
 Go Memory Model 定义并发读写之间何时建立可见性与顺序保证。分析时要区分 goroutine 内的 sequenced-before、同步操作建立的 synchronized-before，以及二者传递闭包形成的 happens-before。
 
@@ -1515,6 +1574,20 @@ Go 的 Mutex 在正常竞争和高竞争场景下会采用不同的唤醒/交接
 决策应来自 `-benchmem`、并发压测和 Mutex/Block profile，而不是凭直觉。
 
 ### 21.4 Atomic：适合独立、简单的共享状态
+
+~~~mermaid
+flowchart LR
+  W["写线程：构造完整的新配置"] --> S["atomic.Pointer.Store(newSnapshot)"]
+  S --> P["原子替换快照指针"]
+  P --> R1["读线程 A：Load()"]
+  P --> R2["读线程 B：Load()"]
+  R1 --> A["读取同一版本的不可变字段"]
+  R2 --> B["读取同一版本的不可变字段"]
+  A -. "不在发布后原地修改" .-> C["避免字段来自不同版本"]
+  B -. "不在发布后原地修改" .-> C
+~~~
+
+不可变快照的关键不是“每个字段都做 atomic”，而是先构造完整对象，再一次性发布指针；发布后不再原地修改快照中的字段。若需要多字段原地更新或复杂事务语义，优先评估 Mutex。
 
 `sync/atomic` 提供原子读写、加减和 CAS（Compare-And-Swap）。它适合计数器、标志位、版本号、指针发布等简单状态，不适合直接替代保护多个字段的一致性锁。
 
