@@ -897,7 +897,7 @@ Go 网络 I/O 的关键不是“每个连接绑定一个 OS 线程”，而是�
 3. 操作系统 poller 在 FD 就绪、超时或关闭等事件发生后通知 runtime。
 4. runtime 将等待中的 goroutine 标记为 runnable，交给调度器重新执行；goroutine 恢复后继续读写并处理实际 I/O 结果。
 
-平台后端不同：Linux 常见 epoll，BSD/macOS 常见 kqueue，Windows 使用其平台 I/O 机制。不要把 epoll 当作 Go 语言规范，也不要把 Netpoller 等同于 GMP 调度器：Netpoller 负责等待 I/O 事件，scheduler 负责 goroutine 的运行调度，两者协作但职责不同。
+平台后端不同：Linux 常见 epoll，BSD/macOS 常见 kqueue，Windows 使用 IOCP 等平台 I/O 机制。不要把 epoll 当作 Go 语言规范，也不要把 Netpoller 等同于 GMP 调度器：Netpoller 负责等待 I/O 事件，scheduler 负责 goroutine 的运行调度，两者协作但职责不同。
 
 需要避免的误解：
 - 不是每个 goroutine 都对应一个 OS 线程；也不是每个网络连接都必须长期占用一个线程。
@@ -913,7 +913,7 @@ Go 网络 I/O 的关键不是“每个连接绑定一个 OS 线程”，而是�
 - deadline 是绝对时间，影响当前阻塞中的 I/O 和之后启动的 I/O；超时后可重新设置未来 deadline。
 - 零时间表示不设置超时。
 - 超时错误通常可用 `errors.Is(err, os.ErrDeadlineExceeded)` 判断；不要只依赖错误字符串。
-- Write 超时返回时，可能已经写出部分字节，必须处理返回的 n 和 err，不能假设超时意味着零字节发送。
+- Write 超时返回时，可能已经写出部分字节（返回值 n > 0），必须同时处理 n 和 err，不能假设超时意味着零字节发送。
 - 同一个 Conn 允许多个 goroutine 并发调用方法，但同一连接上的协议读写顺序和应用状态仍需由调用方设计。
 
 Context 是请求/任务取消信号，不是 `net.Conn` 的 deadline API：
