@@ -29,6 +29,7 @@
 - [第七十二课：分布式数据库事务、全局索引与跨分片查询优化](lesson-72-distributed-transactions-global-indexes-cross-shard-query.md)：掌握跨分片事务取舍、全局二级索引、唯一键目录、Fan-out 查询、聚合归并、稳定分页与快照语义。
 - [第七十三课：分布式数据库高可用、复制拓扑、故障切换与数据恢复](lesson-73-distributed-database-ha-replication-failover-recovery.md)：掌握 RPO/RTO、复制确认语义、WAL 位点、仲裁与 fencing、故障切换状态机、旧主重建、备份和 PITR。
 - [第七十四课：分布式数据库性能诊断、容量建模与查询优化](lesson-74-distributed-database-performance-capacity-query-optimization.md)：掌握 SLO、工作负载建模、Little's Law、执行计划、锁与 IO 诊断、连接池容量、开环/闭环压测和性能优化闭环。
+- [第七十五课：分布式数据库数据建模、Schema 演进与在线 DDL 安全变更](lesson-75-distributed-database-data-modeling-schema-evolution-online-ddl.md)：掌握访问模式建模、分布式约束边界、Expand-and-contract、大表分批回填、在线 DDL 锁风险、版本兼容、数据对账与安全切换。
 
 ## 模块边界
 
