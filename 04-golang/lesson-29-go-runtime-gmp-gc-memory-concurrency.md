@@ -1379,72 +1379,24 @@ func printRuntimeMetrics() {
 
 两者都不等于完整进程内存视图。RSS、cgroup memory、内核 Socket 缓冲区、文件映射和 native 内存应从操作系统或容器监控补充采集。
 
-### 19.4 服务指标：RED 与 USE
+### 19.4 Runtime 指标如何映射到服务症状
 
-面向请求服务，可采用 RED：
-- Rate：请求速率，例如请求数/秒。
-- Errors：错误率，按错误类型和状态码区分。
-- Duration：请求耗时，重点观察直方图分布与 P95/P99。
+本课只展开 Go Runtime 侧的指标和诊断含义。RED/USE、Histogram bucket 设计、PromQL、标签基数、告警分级、SLI/SLO 与 Dashboard 的完整方法统一放在 [第三十六课：Go 可观测性与 SRE 实战](lesson-36-go-observability-sre-slo-alerting.md)，避免两课维护两套相同规范。
 
-面向资源，可采用 USE：
-- Utilization：资源利用率，例如 CPU、连接池使用率。
-- Saturation：饱和程度，例如队列积压、线程/连接等待、CPU throttling。
-- Errors：资源相关错误，例如 FD 耗尽、连接建立失败、内存分配失败。
+Runtime 指标应与服务侧信号建立可验证的关联，而不是单独作为健康结论：
 
-对 CDN Edge 服务，建议同时观察：
-- 请求 QPS、命中率、回源率、状态码分布。
-- 请求延迟直方图及 P95/P99。
-- 活跃连接、连接建立失败、FD 使用量。
-- 回源并发、连接池等待、源站耗时和重试率。
-- Worker Pool 活跃 worker、任务队列长度、任务等待时间。
-- Goroutine 数、Heap、RSS、GC CPU、GC 周期。
-- CPU 使用率、CPU throttling、网络吞吐和丢包/重传。
+| Runtime / 系统指标 | 可能关联的服务症状 | 需要进一步验证 |
+|---|---|---|
+| Runnable Goroutine 增长 | 请求排队、P99 升高 | CPU 是否饱和、GOMAXPROCS、CPU throttling、调度 trace |
+| Waiting Goroutine 增长 | 活跃请求或后台任务等待增加 | 按 goroutine profile 区分正常网络等待、锁/channel 阻塞和泄漏 |
+| Heap objects / live heap 增长 | 内存占用持续上升、GC 压力增大 | heap profile、对象引用链、缓存淘汰与对象生命周期 |
+| Allocation rate 增长 | GC CPU 上升、尾延迟抖动 | allocs profile、短命对象和热点分配路径 |
+| GC CPU / cycles 异常 | CPU 预算被 GC 消耗 | live heap、分配速率、指针密度、GOGC/GOMEMLIMIT |
+| Runtime OS threads 增长 | 线程资源压力或阻塞调用增加 | syscall、cgo、线程 profile 与目标 Go 版本行为 |
 
-### 19.5 Histogram 与延迟分位数
+这些是排查线索，不是单指标因果判定。必须对齐采样窗口、请求路径和部署版本，并通过 profile、trace 或受控实验验证。
 
-延迟指标应优先使用 Histogram，而不是只上报平均值。平均值会掩盖少量慢请求，无法代表尾延迟。
-
-设计原则：
-1. 记录请求总耗时，并按接口、结果类型等有限维度划分。
-2. 选择覆盖业务关注区间的 bucket 边界，例如毫秒级到秒级的延迟范围。
-3. 使用 Prometheus histogram 时，可通过 bucket 计算窗口分位数；跨实例聚合时应先聚合 bucket，再计算 quantile。
-4. Summary 的客户端分位数通常不适合直接跨实例聚合；选择前应理解 exporter 的实现语义。
-5. 同时观察请求量，避免在样本极少时过度解读 P99。
-
-不要仅依赖平均延迟，也不要将不同接口、不同请求大小和不同业务路径混成一个无法解释的总分布。
-
-### 19.6 标签基数：监控系统的隐形成本
-
-Prometheus 等时序系统会为每组不同标签组合维护时间序列。标签值无限增长会造成高基数问题，消耗内存、CPU 和存储。
-
-适合的低基数标签示例：
-- `method`：GET、POST 等有限集合。
-- `route`：归一化路由模板，例如 /objects/{id}。
-- `status_class`：2xx、4xx、5xx。
-- `region`：有限的区域编码。
-- `result`：有限结果类别。
-
-应避免：
-- 用户 ID、请求 ID、Trace ID。
-- 完整 URL、原始查询参数。
-- 任意资源 Key、文件名、域名全集。
-- 未归一化的异常文本或动态错误消息。
-
-高基数信息应放在日志或 trace 中，并通过 trace ID 等关联字段进行定位；不要把它们直接作为 Metrics 标签。
-
-### 19.7 告警设计：从阈值到症状
-
-告警应优先描述用户可感知的症状，再用资源指标辅助定位。
-
-建议分层：
-1. **用户影响告警**：P99 延迟持续超阈值、5xx 错误率上升、成功率下降。
-2. **容量与饱和告警**：队列持续增长、连接池耗尽、FD 接近上限、CPU throttling 持续升高。
-3. **Runtime 风险告警**：Heap 接近预算、Goroutine 异常增长、GC CPU 占比异常。
-4. **依赖告警**：回源耗时、DNS/TLS 建连失败、下游错误率和重试率升高。
-
-告警规则要设置持续时间、最小请求量或样本量约束，并区分告警与通知级别。单个瞬时尖峰通常不应触发高优先级告警；但资源耗尽、OOM 风险等可设置更快的保护性告警。
-
-### 19.8 关联指标：从业务症状定位 Runtime 原因
+### 19.5 关联指标：从业务症状定位 Runtime 原因
 
 | 业务症状 | Runtime / 系统证据 | 下一步检查 |
 |---|---|---|
@@ -1457,65 +1409,40 @@ Prometheus 等时序系统会为每组不同标签组合维护时间序列。标
 
 关联时必须对齐时间窗口和维度。若 P99 的时间窗口是 5 分钟，Runtime 指标却使用 1 小时平均值，二者可能无法建立有效因果关系。
 
-### 19.9 CDN Edge 监控看板建议
+### 19.6 Runtime 专项看板
 
-建议按层组织看板，而不是把几十个 Runtime 指标堆在同一屏：
+Runtime 专项看板应服务于诊断，不取代第三十六课的服务总览。建议只保留能帮助回答“Go 进程内部发生了什么”的面板：
 
-**第一层：用户体验**
-- QPS、命中率、回源率。
-- P50/P95/P99、错误率、超时率。
+- 调度：Goroutine 总量、Runnable/Running/Waiting 变化、OS 线程数量；按目标 Go 版本确认指标可用性。
+- 内存：Heap objects、Heap alloc、Heap free/released、live heap、分配速率。
+- GC：GC cycles、GC CPU、暂停时间及相关趋势。
+- 阻塞：按需提供 Goroutine、Block、Mutex profile 采集入口。
+- 时间线：在问题窗口采集 execution trace，关联 GC、调度、syscall 和网络等待。
 
-**第二层：请求处理链路**
-- 活跃连接、连接池等待、回源耗时。
-- Worker Pool 活跃数、队列长度、任务等待时间。
-- 重试率、取消率、请求大小分布。
+不要把 profile 作为高频、无边界的常驻采集；应控制采样开销、访问权限和保留时间。
 
-**第三层：Runtime**
-- Goroutine 数量与增长率。
-- Heap 使用量、分配速率、对象数量。
-- GC CPU、GC 周期、暂停时间。
-- Mutex/Block profile 采样入口。
-
-**第四层：主机与容器**
-- CPU、CPU throttling、RSS、cgroup memory。
-- FD 使用量、网络带宽、丢包/重传。
-- 磁盘 I/O 和系统级压力。
-
-第一层用于判断影响，第二层定位业务链路，第三层分析 Go Runtime，第四层排查运行环境。出现问题时按层下钻，避免一开始就陷入某个 Runtime 指标。
-
-### 19.10 本节面试追问
+### 19.7 本节面试追问
 
 **Q31：runtime/metrics 和 ReadMemStats 有什么区别？**
 
 ReadMemStats 提供常用内存与 GC 统计结构；runtime/metrics 提供按名称和类型读取的指标集合，覆盖范围与名称随 Go 版本演进。两者都不能替代 RSS、cgroup 和 native 内存监控。
 
-**Q32：为什么延迟监控应该使用 Histogram？**
+**Q32：CPU 不高但请求 P99 升高，如何结合 Runtime 指标排查？**
 
-Histogram 保留可聚合的分桶分布，能够观察尾延迟并支持跨实例聚合。平均值会掩盖少量慢请求；客户端 Summary 分位数通常不能直接跨实例合并。
+先看队列、连接池和下游等待，再观察 Runnable/Waiting Goroutine、Block/Mutex profile 与 trace。Waiting 数量本身不能证明泄漏，必须结合堆栈、生命周期和请求状态判断。
 
-**Q33：为什么不能把 user_id 或 request_id 作为 Prometheus 标签？**
+**Q33：Heap 稳定但 RSS 增长，是否说明 Go GC 失效？**
 
-这类标签值几乎无限增长，会产生大量时间序列，造成高基数和监控系统资源压力。应将高基数上下文放在日志或 trace 中。
+不能。RSS 还包括线程栈、mmap、cgo/native 内存、内核和其他进程映射等；应结合 Heap profile、进程映射、容器指标和系统级工具定位。
 
-**Q34：CPU 不高但请求 P99 升高，监控上先看什么？**
+### 19.8 本节复习清单
 
-先看请求队列、worker 等待、连接池等待、回源耗时和超时；再结合 Goroutine、Block/Mutex profile 与 trace 定位同步阻塞和调度问题。
-
-**Q35：如何设计 Go 服务的监控看板？**
-
-按用户体验、请求链路、Runtime、主机容器分层。先展示 P99、错误率和吞吐，再逐层关联队列、连接池、GC、Heap、Goroutine、CPU throttling 和网络指标。
-
-### 19.11 本节复习清单
-
-- [ ] 能说明 Metrics、Logs、Traces 与 pprof/trace 的职责边界。
 - [ ] 能使用 runtime/metrics 读取目标 Go 版本支持的指标。
 - [ ] 能区分 runtime 内存统计与进程 RSS、容器内存。
-- [ ] 能使用 RED 与 USE 方法组织服务和资源指标。
-- [ ] 能解释 Histogram、Summary 与跨实例分位数聚合的差异。
-- [ ] 能识别 Prometheus 标签高基数风险。
-- [ ] 能从用户影响、资源饱和、Runtime 和依赖四层设计告警。
-- [ ] 能设计 CDN Edge 分层监控看板，并关联 P99 与 Runtime 证据。
-
+- [ ] 能解释 Runnable、Running、Waiting 等调度指标的诊断价值与统计边界。
+- [ ] 能把 Heap、分配速率、GC 和 Goroutine 指标关联到可验证的排障假设。
+- [ ] 能选择 profile 或 execution trace 深入定位 Runtime 问题。
+- [ ] 能区分 Runtime 专项看板与服务级可观测性体系。
 
 ## 20. 分节课程补充：锁竞争、原子操作与无锁优化
 
