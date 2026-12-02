@@ -25,6 +25,7 @@
 - [第六十八课：分布式配置管理、动态配置与安全变更发布](lesson-68-distributed-configuration-dynamic-config-safe-rollout.md)：掌握配置版本、Schema 校验、发布状态机、灰度门禁、原子加载、离线收敛、审计与回滚。
 - [第六十九课：分布式事件驱动架构与可靠消息投递](lesson-69-distributed-event-driven-architecture-reliable-messaging.md)：掌握事件契约、Transactional Outbox、CDC、消息顺序、消费确认、死信、重放与 Schema 演进。
 - [第七十课：分布式数据一致性、缓存一致性与失效传播](lesson-70-distributed-data-consistency-cache-consistency-invalidation.md)：掌握 Cache-Aside 竞态、版本门禁、可靠失效、多级缓存、读副本延迟、墓碑、缓存保护与一致性 SLO。
+- [第七十一课：分布式存储架构、数据分片与在线扩缩容](lesson-71-distributed-storage-sharding-online-migration.md)：掌握分片键、逻辑桶、一致性哈希、路由 epoch、在线迁移、增量追平、数据校验、切流与安全回滚。
 
 ## 模块边界
 
