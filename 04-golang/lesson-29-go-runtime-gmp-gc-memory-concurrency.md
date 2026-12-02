@@ -257,6 +257,36 @@ go tool pprof http://127.0.0.1:6060/debug/pprof/allocs
 
 关注 GC 周期与触发频率、每轮 GC CPU 时间、HeapAlloc/HeapInuse/HeapIdle/HeapReleased、分配速率、live heap 趋势，以及 RSS 与 Go heap 是否明显偏离。
 
+### 6.7 Go 1.26：Green Tea GC 与运行时诊断能力
+
+Go 1.26 将此前在 Go 1.25 中以实验形式提供的 Green Tea GC 默认启用。它主要改进小对象标记与扫描的局部性和 CPU 可扩展性；官方给出的收益区间是特定真实负载下 GC 开销可能降低约 10%～40%，并非所有服务都能获得该幅度，也不能直接换算成端到端延迟提升。
+
+工程上需要注意：
+- GC 的总体成本仍取决于 live heap、分配速率、指针密度、对象生命周期、CPU 配额和请求负载；Green Tea GC 不会消除高分配率或大对象存活带来的成本。
+- 升级 Go 1.26 后，应在相同数据集、流量模型和容器资源限制下重新建立 GC CPU、吞吐、P99、分配速率和内存峰值基线。
+- Go 1.26 提供构建时实验开关 `GOEXPERIMENT=nogreenteagc` 作为临时退出机制；这是工具链实验配置，不应作为长期生产调优的默认方案。官方说明该退出选项预计在 Go 1.27 移除。
+- 不要把 GC 实现升级前后的 profile 变化直接归因于业务代码；对比时必须记录 Go 版本、构建参数和运行环境。
+
+**Go 1.26 的 Runtime 诊断补充：**
+
+`runtime/metrics` 新增了若干调度器指标，可用于补充 goroutine 状态和线程规模观测：
+
+| 指标 | 含义 | 使用方向 |
+|---|---|---|
+| `/sched/goroutines:goroutines` | 当前 goroutine 数量 | 观察整体 goroutine 规模 |
+| `/sched/goroutines/runnable:goroutines` | Runnable goroutine 数量 | 观察等待获得 CPU 的可运行任务 |
+| `/sched/goroutines/running:goroutines` | 正在运行的 goroutine 数量 | 结合 GOMAXPROCS 与 CPU 负载分析 |
+| `/sched/goroutines/waiting:goroutines` | 等待中的 goroutine 数量 | 结合 goroutine profile 区分正常等待与堆积 |
+| `/sched/threads:threads` | Runtime 感知的 OS 线程数量 | 排查线程增长、阻塞系统调用和 cgo 影响 |
+| `/sched/goroutines-created:goroutines` | 程序累计创建的 goroutine 数量 | 观察创建速率，不能单独当作当前泄漏数量 |
+
+指标名称与可用性应以目标 Go 版本的 `runtime/metrics` 文档及 `metrics.All()` 返回的描述为准。采集端应允许指标集合随 Go 版本变化，不要硬编码假设所有运行时版本都提供相同指标。goroutine 状态指标是聚合信号，定位具体阻塞栈仍需 goroutine profile 或 trace。
+
+Go 1.26 还提供实验性的 goroutine leak profile：
+- 构建时设置 `GOEXPERIMENT=goroutineleakprofile` 后，可通过 `runtime/pprof` 的 `goroutineleak` profile 以及 `net/http/pprof` 的 `/debug/pprof/goroutineleak` 端点查看疑似泄漏 goroutine。
+- 该实验主要识别阻塞在 channel、Mutex、Cond 等并发原语上且不可能再解除阻塞的 goroutine；它不是对所有“业务上不再需要但仍可运行”的 goroutine 的通用检测器。
+- 该能力仍是实验特性，不能替代 goroutine 生命周期设计、取消传播、队列容量治理和常规 goroutine profile。
+
 ## 7. 并发原语与 Go Memory Model
 
 ### 7.1 Mutex、RWMutex、Atomic、Channel
