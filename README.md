@@ -32,7 +32,7 @@
 | [05 Linux](05-linux/README.md) | 进程、内存、文件系统、块设备 IO、网卡收发路径、CPU 调度与隔离、高 PPS 与性能排障 | 基础知识框架与专题课（28、53–62） | P1 |
 | [06 调度](06-scheduling/README.md) | DNS/GSLB、用户到 Edge 的智能调度 | 知识框架，课程正文关联 01 CDN | P0 |
 | [07 监控](07-monitoring/README.md) | 指标、采集、告警、可观测性 | 通用知识框架，课程分布在相关模块 | P1 |
-| [08 稳定性](08-reliability/README.md) | 限流、熔断、背压、降级、容灾、发布回滚 | 方法论、场景演练与专题课（63–74） | P1 |
+| [08 稳定性](08-reliability/README.md) | 限流、熔断、背压、降级、容灾、发布回滚 | 方法论、场景演练与专题课（63–75） | P1 |
 | [09 系统设计](09-system-design/README.md) | 节点管理、调度、长连接系统 | 设计方法与案例索引 | P0 |
 | [10 实战项目](10-project-practice/README.md) | 节点管理、流媒体实验、调度模拟 | 项目范围与验收定义，尚非项目源码 | P1 |
 | [11 云原生](11-cloud-native/README.md) | Kubernetes、容器、GitOps、服务网格、生产治理 | 分阶段课程（42–52） | P1 |
