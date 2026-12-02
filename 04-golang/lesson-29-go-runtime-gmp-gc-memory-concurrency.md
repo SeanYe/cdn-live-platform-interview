@@ -15,9 +15,10 @@ flowchart TD
   C --> D["M：操作系统线程"]
   D --> E["CPU 执行"]
   B --> F["Netpoller：网络 IO 就绪通知"]
-  B --> G["GC：对象可达性与回收"]
-  G --> H["内存分配器"]
-  H --> I["堆与栈内存"]
+  B --> G["GC：堆对象可达性分析与回收"]
+  H["内存分配器"] --> I["Go Heap"]
+  G --> I
+  B --> J["Goroutine 栈管理"]
 ~~~
 
 核心认知：
@@ -40,9 +41,11 @@ GOMAXPROCS 限制同时执行 Go 代码的 P 数量，不等于 goroutine 数量
 
 **容器 CPU 配额与版本边界：**
 - Go 1.24 及更早版本的默认值主要基于进程可见的逻辑 CPU 数；不能假设它自动等于容器 CPU limit。
-- Go 1.25 起，Linux 下默认 GOMAXPROCS 会考虑所在 cgroup 的 CPU bandwidth limit；若该限制低于逻辑 CPU 数，则默认采用较低值。它考虑的是 CPU limit，不是 Kubernetes CPU request。
-- Go 1.25 起，runtime 还会定期检查逻辑 CPU 数和 cgroup CPU limit 的变化，并相应更新默认 GOMAXPROCS。
-- 显式设置环境变量 `GOMAXPROCS` 或调用 `runtime.GOMAXPROCS` 会关闭上述自动默认/更新行为；需要确认部署平台、Go 版本和启动参数。
+- Go 1.25 起，默认 GOMAXPROCS 会综合逻辑 CPU 数、CPU affinity，以及 Linux 下所在 cgroup 的 CPU bandwidth limit；cgroup limit 对应的通常是容器 CPU limit，不是 Kubernetes CPU request。
+- 不能把结果简单理解为“quota 有几核就设为几”。当前实现对非整数 CPU quota 向上取整；通常不会把 GOMAXPROCS 降到 2 以下，除非逻辑 CPU 数或 affinity CPU 数本身少于 2。具体规则属于实现细节，应以目标 Go 版本 runtime 文档为准。
+- Go 1.25 起，runtime 会定期检查逻辑 CPU 数、CPU affinity 和 cgroup CPU limit 的变化，并更新默认 GOMAXPROCS；更新频率通常最多每秒一次，空闲时可能更低。
+- 该默认行为还受主模块的 Go 语言版本和 GODEBUG 默认值影响：语言版本为 Go 1.24 及更早时，`containermaxprocs` 与 `updatemaxprocs` 默认关闭；升级工具链但未更新 `go` 指令，不能想当然认为新默认已经生效。
+- 显式设置环境变量 `GOMAXPROCS` 或调用 `runtime.GOMAXPROCS(n)` 设置自定义值，会关闭自动默认/更新；Go 1.25 起可用 `runtime.SetDefaultGOMAXPROCS()` 恢复 runtime 默认值与自动更新。需要同时检查 GODEBUG 覆盖项。
 - CPU quota 是时间配额，GOMAXPROCS 是并行执行上限，两者模型不同。即使 GOMAXPROCS 与 quota 数值相同，也仍可能发生 throttling；应结合 cgroup throttling 指标、Runnable G 堆积和 p99 延迟判断。
 
 排障时先确认实际 Go 版本、`GOMAXPROCS` 配置和容器 CPU limit，再比较 CPU 使用率、throttling、GC CPU、Runnable G 与延迟，不要把所有调度延迟都归因于 GOMAXPROCS。
@@ -56,12 +59,15 @@ flowchart TD
   L -. "本地队列为空" .-> Q["全局运行队列"]
   Q --> M
   O["其他 P 的本地队列"] -. "Work Stealing" .-> M
-  N["Netpoller：IO 就绪事件"] --> R["等待中的 G 重新变为 Runnable"]
+  M --> B{"G 遇到何种状态变化？"}
+  B -- "channel / mutex 等待" --> W["同步原语等待队列"]
+  W --> E["send / receive / unlock 等事件"]
+  E --> R["G 重新变为 Runnable"]
+  B -- "网络 IO 等待" --> N["Netpoller 等待就绪事件"]
+  N --> R
+  B -- "继续执行" --> X["当前 G 继续运行"]
+  X -. "主动让出 / 被抢占后" .-> L
   R --> L
-  M --> B{"G 是否阻塞？"}
-  B -- "是：channel / lock / IO" --> W["G 进入等待状态"]
-  W --> N
-  B -- "否：继续执行或结束" --> L
 ~~~
 
 图示是调度路径的概念模型，不代表每次调度都按固定顺序访问所有队列；实际路径会受 syscall、抢占、定时器和 runtime 版本影响。
@@ -322,10 +328,10 @@ Go 1.26 将此前在 Go 1.25 中以实验形式提供的 Green Tea GC 默认启�
 | `/sched/goroutines/runnable:goroutines` | Runnable goroutine 数量 | 观察等待获得 CPU 的可运行任务 |
 | `/sched/goroutines/running:goroutines` | 正在运行的 goroutine 数量 | 结合 GOMAXPROCS 与 CPU 负载分析 |
 | `/sched/goroutines/waiting:goroutines` | 等待中的 goroutine 数量 | 结合 goroutine profile 区分正常等待与堆积 |
-| `/sched/threads:threads` | Runtime 感知的 OS 线程数量 | 排查线程增长、阻塞系统调用和 cgo 影响 |
+| `/sched/threads/total:threads` | Runtime 当前拥有的 OS 线程数量 | 排查线程增长、阻塞系统调用和 cgo 影响 |
 | `/sched/goroutines-created:goroutines` | 程序累计创建的 goroutine 数量 | 观察创建速率，不能单独当作当前泄漏数量 |
 
-指标名称与可用性应以目标 Go 版本的 `runtime/metrics` 文档及 `metrics.All()` 返回的描述为准。采集端应允许指标集合随 Go 版本变化，不要硬编码假设所有运行时版本都提供相同指标。goroutine 状态指标是聚合信号，定位具体阻塞栈仍需 goroutine profile 或 trace。
+这些调度状态计数是近似值，不保证各状态相加等于 live goroutine 总数；例如运行中、Runnable、waiting 等采样值可能受统计时序影响。累计创建数是单调累计计数，不是当前存活数。指标名称与可用性应以目标 Go 版本的 `runtime/metrics` 文档及 `metrics.All()` 返回的描述为准。采集端应允许指标集合随 Go 版本变化，不要硬编码假设所有运行时版本都提供相同指标。goroutine 状态指标是聚合信号，定位具体阻塞栈仍需 goroutine profile 或 trace。
 
 Go 1.26 还提供实验性的 goroutine leak profile：
 - 构建时设置 `GOEXPERIMENT=goroutineleakprofile` 后，可通过 `runtime/pprof` 的 `goroutineleak` profile 以及 `net/http/pprof` 的 `/debug/pprof/goroutineleak` 端点查看疑似泄漏 goroutine。
