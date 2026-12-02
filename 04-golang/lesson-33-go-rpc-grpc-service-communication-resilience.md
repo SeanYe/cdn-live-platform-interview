@@ -99,6 +99,35 @@
 
 写操作应使用业务幂等键或请求 ID。超时只表示调用方没有在预算内拿到结果，不代表服务端一定没有执行。
 
+### 5.4 gRPC 内建重试的提交边界
+
+gRPC-Go 的重试行为需要与应用层重试区分：
+
+- 没有配置 retry policy 时，gRPC 仍可能执行透明重试（transparent retry），但仅限于它能确认请求尚未到达服务端应用处理逻辑的特定失败阶段；这不等于所有 UNAVAILABLE 都会自动重试。
+- 配置 retry policy 后，客户端可按方法配置最大尝试次数、初始/最大退避、退避倍数和可重试 Status Code。实际重试仍受 RPC deadline、重试缓冲区和 gRPC 提交状态约束。
+- 收到服务端 response headers 后，该 RPC 即视为 committed，gRPC 不再对该 RPC 自动重试。服务端可能已经执行副作用但响应丢失，因此写操作仍必须具备幂等键或结果核对机制。
+- Retry policy 的状态码白名单必须保守；例如 UNAVAILABLE 不天然意味着业务操作未执行。不要同时在网关、业务 SDK、gRPC 和下游层无预算地叠加重试。
+- 监控逻辑调用次数与 attempt 次数，分别观察重试放大率、退避时间和最终调用结果。
+
+示意 Service Config（字段名和格式按 gRPC Service Config 规范）：
+
+```json
+{
+  "methodConfig": [{
+    "name": [{"service": "config.v1.ConfigService"}],
+    "retryPolicy": {
+      "maxAttempts": 3,
+      "initialBackoff": "0.1s",
+      "maxBackoff": "1s",
+      "backoffMultiplier": 2,
+      "retryableStatusCodes": ["UNAVAILABLE"]
+    }
+  }]
+}
+```
+
+这只是配置示例，不表示所有写 RPC 都适合重试；上线前必须结合幂等语义、deadline 和服务端容量验证。
+
 ## 6. 负载均衡与服务发现
 
 常见负载均衡策略：
@@ -128,6 +157,14 @@
 - 长连接应纳入连接数、活跃 Stream、连接年龄和断连率监控。
 
 不要简单地为每个请求创建一个新的 gRPC ClientConn；通常应复用连接，并明确客户端关闭时机。
+
+### 7.1 gRPC-Go ClientConn 的创建与解析边界
+
+- 当前 gRPC-Go 推荐使用 `grpc.NewClient` 创建 ClientConn；`grpc.Dial` / `grpc.DialContext` 已标记为 deprecated。应以项目锁定的 gRPC-Go 版本为准。
+- `NewClient` 创建的是逻辑连接对象，不应把构造成功等同于 TCP/TLS 已连接或服务端健康；连接建立和状态迁移由 ClientConn 在后续 RPC / 连接管理过程中处理。
+- `NewClient` 默认使用 DNS resolver；旧的 `Dial` API 为兼容性默认使用 passthrough resolver。升级旧代码时，若依赖自定义 Dialer 直接收到原始 target 字符串，必须检查 resolver scheme 和 target 格式。
+- 对服务名负载均衡，明确配置 resolver target 与 service config；不要假设一个 ClientConn 等于一个后端实例。
+- 通过应用生命周期统一持有和关闭 ClientConn；不要在每次请求中创建连接，也不要在尚有 RPC 使用时提前关闭。
 
 ## 8. gRPC 错误模型
 
@@ -337,5 +374,7 @@ Keepalive 主要探测传输连接是否存活；健康检查评估服务是否�
 - gRPC Documentation: [Deadlines](https://grpc.io/docs/guides/deadlines/)
 - gRPC Documentation: [Keepalive](https://grpc.io/docs/guides/keepalive/)
 - gRPC Documentation: [Retry](https://grpc.io/docs/guides/retry/)
+- gRPC-Go API: [NewClient](https://pkg.go.dev/google.golang.org/grpc#NewClient)
+- gRPC Documentation: [Service Config](https://grpc.io/docs/guides/service-config/)
 - Protocol Buffers: [Updating a message type](https://protobuf.dev/programming-guides/proto3/#updating)
 - Go Blog: [Go Concurrency Patterns: Context](https://go.dev/blog/context)
