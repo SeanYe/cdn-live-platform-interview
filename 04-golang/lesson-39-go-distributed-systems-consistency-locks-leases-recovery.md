@@ -28,16 +28,30 @@
 5. 对“请求超时但结果未知”的场景提供查询或对账机制。
 
 ```go
-ctx, cancel := context.WithTimeout(parent, 800*time.Millisecond)
-defer cancel()
+func doRequest(
+    parent context.Context,
+    client *http.Client,
+    request *http.Request,
+) ([]byte, error) {
+    ctx, cancel := context.WithTimeout(parent, 800*time.Millisecond)
+    defer cancel()
 
-result, err := client.Do(ctx, request)
-if err != nil {
-    // 超时不代表远端一定没有执行。
-    return nil, err
+    // net/http 的 Client.Do 接收 *http.Request；
+    // 将 deadline/cancel 绑定到 Request，而不是作为独立参数传给 Do。
+    req := request.WithContext(ctx)
+    resp, err := client.Do(req)
+    if err != nil {
+        // 超时不代表远端一定没有执行。
+        return nil, err
+    }
+    defer resp.Body.Close()
+
+    // 在 ctx 生命周期内读取响应体；函数返回时 cancel 才会执行。
+    return io.ReadAll(resp.Body)
 }
-return result, nil
 ```
+
+此片段假设调用方传入非 nil 的 `parent`、`client` 和 `request`。`http.Client.Do` 不会因为非 2xx 状态码返回 error；业务代码应按接口契约检查 `resp.StatusCode`。响应体必须关闭，且若在函数外继续读取响应体，就不能在函数返回时立即执行该 Context 的 cancel。
 
 ### 2.2 墙上时钟与单调时钟
 
