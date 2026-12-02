@@ -36,7 +36,16 @@ flowchart TD
 | M | Machine | OS 线程，真正执行指令 |
 | P | Processor | 执行 Go 代码所需的资源与本地运行队列 |
 
-GOMAXPROCS 限制同时执行 Go 代码的 P 数量，不等于 goroutine 数量，也不直接等于 OS 线程总数。Go 1.25 起，容器 CPU 配额相关的默认 GOMAXPROCS 行为有所演进；部署时应结合目标 Go 版本和容器限制核实，不能把默认值当作固定常量。
+GOMAXPROCS 限制同时执行 Go 代码的 P 数量，不等于 goroutine 数量，也不直接等于 OS 线程总数。
+
+**容器 CPU 配额与版本边界：**
+- Go 1.24 及更早版本的默认值主要基于进程可见的逻辑 CPU 数；不能假设它自动等于容器 CPU limit。
+- Go 1.25 起，Linux 下默认 GOMAXPROCS 会考虑所在 cgroup 的 CPU bandwidth limit；若该限制低于逻辑 CPU 数，则默认采用较低值。它考虑的是 CPU limit，不是 Kubernetes CPU request。
+- Go 1.25 起，runtime 还会定期检查逻辑 CPU 数和 cgroup CPU limit 的变化，并相应更新默认 GOMAXPROCS。
+- 显式设置环境变量 `GOMAXPROCS` 或调用 `runtime.GOMAXPROCS` 会关闭上述自动默认/更新行为；需要确认部署平台、Go 版本和启动参数。
+- CPU quota 是时间配额，GOMAXPROCS 是并行执行上限，两者模型不同。即使 GOMAXPROCS 与 quota 数值相同，也仍可能发生 throttling；应结合 cgroup throttling 指标、Runnable G 堆积和 p99 延迟判断。
+
+排障时先确认实际 Go 版本、`GOMAXPROCS` 配置和容器 CPU limit，再比较 CPU 使用率、throttling、GC CPU、Runnable G 与延迟，不要把所有调度延迟都归因于 GOMAXPROCS。
 
 ### 2.2 调度基本路径
 
@@ -288,6 +297,38 @@ Race detector 适合测试环境发现数据竞争，但有运行时开销，不
 - `select` 同时有多个可执行 case 时，会从就绪分支中伪随机选择；不要依赖 case 的书写顺序实现优先级。
 
 关闭责任应归属于能够证明“不会再有发送者发送”的协调方。多发送者场景通常由单独的 owner 在停止生产者并等待其退出后关闭 channel；不要让任意消费者或多个发送者竞争 close。`Context` 取消只发出协作式取消信号，不会强制终止 goroutine；阻塞操作必须显式监听 `ctx.Done()`，网络操作还要设置 deadline，才能形成可验证的退出路径。
+
+### 7.4 Context 取消原因、脱离父级取消与清理回调
+
+Context 不只是一个 Done channel；高级服务需要明确取消的来源、原因和资源清理时序。以下 API 的版本边界值得掌握：
+
+| API | 引入版本 | 工程用途 |
+|---|---:|---|
+| `context.WithCancelCause` / `context.Cause` | Go 1.20 | 记录主动取消的具体原因，便于区分上游取消、业务中止和内部故障 |
+| `context.WithDeadlineCause` / `context.WithTimeoutCause` | Go 1.21 | 为 deadline/timeout 指定可诊断的取消原因 |
+| `context.WithoutCancel` | Go 1.21 | 派生一个不继承父 Context 取消与 deadline 的 Context |
+| `context.AfterFunc` | Go 1.21 | 在 Context 取消后异步执行清理或唤醒动作 |
+
+示例：区分业务取消原因：
+
+```go
+var ErrSuperseded = errors.New("task superseded by newer version")
+
+ctx, cancel := context.WithCancelCause(parent)
+cancel(ErrSuperseded)
+
+if errors.Is(context.Cause(ctx), ErrSuperseded) {
+    // 记录任务被新版本取代，而不是简单归类为通用取消
+}
+```
+
+工程边界：
+- `ctx.Err()` 仍返回通用的 `context.Canceled` 或 `context.DeadlineExceeded`；具体原因通过 `context.Cause(ctx)` 读取。
+- 父子 Context 竞争取消时，先发生的有效取消决定该 Context 的 cause；不要假设后续取消会覆盖原因。
+- `WithoutCancel` 会保留父 Context 的 values，但不继承 deadline、取消信号或 cause，且其 `Done()` 为 nil。它不是“后台任务自动安全运行”的开关；必须为脱离请求生命周期的工作另设明确 timeout、容量上限和服务关闭信号。
+- `AfterFunc` 的 stop 函数不会等待回调执行完毕。若清理必须完成后才能继续，调用方还需要通过 channel、WaitGroup 等方式显式等待。
+- CancelFunc 只发出协作式取消信号，不会强制终止 goroutine，也不会等待其退出；调用方仍需设计退出确认与资源回收。
+- 对请求派生的 Context，及时调用 cancel 释放关联资源；不要把 Context 存进结构体，通常应作为函数第一个参数显式传递。
 
 ## 8. 性能分析工具链
 
