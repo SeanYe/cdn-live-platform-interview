@@ -884,3 +884,149 @@ context cancellation 只能通知协作方停止工作，并不能撤销已经�
 - [ ] 能使用 RED/USE、pprof、trace 和压测定位性能瓶颈。
 - [ ] 能给出容量评审表、压测方案和生产安全容量结论。
 - [ ] 能将方案落到 CDN 回源、配置下发或直播长连接场景。
+
+
+## 24. 网络 I/O 运行时机制：Netpoller 与连接等待
+
+### 24.1 Netpoller 的职责边界
+
+Go 网络 I/O 的关键不是“每个连接绑定一个 OS 线程”，而是把可轮询的非阻塞网络 FD 与 runtime scheduler 集成：
+
+1. `net` / `internal/poll` 为可轮询 FD 注册读写等待与 deadline。
+2. goroutine 执行网络读写时若暂时不可完成，会挂起等待对应 pollDesc，而不是长期占用一个专用线程。
+3. 操作系统 poller 在 FD 就绪、超时或关闭等事件发生后通知 runtime。
+4. runtime 将等待中的 goroutine 标记为 runnable，交给调度器重新执行；goroutine 恢复后继续读写并处理实际 I/O 结果。
+
+平台后端不同：Linux 常见 epoll，BSD/macOS 常见 kqueue，Windows 使用其平台 I/O 机制。不要把 epoll 当作 Go 语言规范，也不要把 Netpoller 等同于 GMP 调度器：Netpoller 负责等待 I/O 事件，scheduler 负责 goroutine 的运行调度，两者协作但职责不同。
+
+需要避免的误解：
+- 不是每个 goroutine 都对应一个 OS 线程；也不是每个网络连接都必须长期占用一个线程。
+- Netpoller 主要解决可轮询网络 I/O 的等待问题，不代表所有阻塞系统调用、文件 I/O、DNS 查询或 cgo 调用都自动变成异步。
+- goroutine 数仍可能远高于连接数；应用层无界 goroutine、无界队列和慢依赖仍会耗尽内存与调度资源。
+- I/O readiness 只表示某种操作当前可能推进，不保证一次 Read/Write 就完成全部数据；仍要正确处理短读、短写和错误。
+
+排障时把问题分层：FD 是否就绪、goroutine 是否在网络 poller 等待、是否已 runnable 但迟迟未被调度、还是 handler/下游本身耗时。结合 goroutine profile、execution trace、连接指标与系统 socket 指标判断，不要看到大量 goroutine 就直接认定 netpoller 故障。
+
+### 24.2 Deadline、Context 与连接关闭不是同一个机制
+
+`net.Conn` 的 `SetDeadline`、`SetReadDeadline` 和 `SetWriteDeadline` 设置的是连接 I/O 截止时间：
+- deadline 是绝对时间，影响当前阻塞中的 I/O 和之后启动的 I/O；超时后可重新设置未来 deadline。
+- 零时间表示不设置超时。
+- 超时错误通常可用 `errors.Is(err, os.ErrDeadlineExceeded)` 判断；不要只依赖错误字符串。
+- Write 超时返回时，可能已经写出部分字节，必须处理返回的 n 和 err，不能假设超时意味着零字节发送。
+- 同一个 Conn 允许多个 goroutine 并发调用方法，但同一连接上的协议读写顺序和应用状态仍需由调用方设计。
+
+Context 是请求/任务取消信号，不是 `net.Conn` 的 deadline API：
+- `http.NewRequestWithContext` / `Request.WithContext` 会让 HTTP 请求生命周期受 Context 控制。
+- 直接使用 `net.Conn` 时，Context 取消不会凭空中断一个已经阻塞的 Read/Write；需要由调用方协调关闭连接，或把取消转换为 deadline，并妥善处理 deadline 竞争。
+- `http.Client.Timeout` 覆盖整个请求生命周期（包括响应体读取）；`ResponseHeaderTimeout` 只覆盖请求写完后等待响应头，不覆盖响应体读取。
+- HTTP Server 的 `ReadTimeout`、`ReadHeaderTimeout`、`WriteTimeout` 是连接层/请求处理阶段的约束，不是 handler 可任意调整的每个请求独立预算；流式响应、SSE、上传和长轮询要单独设计。
+
+代码审查重点：是否有明确的请求总 deadline；每个阶段是否使用剩余预算；超时后是否关闭/释放资源；是否正确处理部分写入；是否把连接级 deadline 错当成业务事务回滚。
+
+### 24.3 Linux TCP 监听队列与端口资源
+
+在 Linux 上排查“客户端连接失败、accept 延迟、突发建连丢失”时，至少区分两类队列：
+
+- **SYN queue**：尚未完成握手的连接请求，受 `net.ipv4.tcp_max_syn_backlog` 等内核配置影响。
+- **accept queue**：握手已完成、等待应用 `accept()` 取走的连接；`listen(backlog)` 设置其上限，但会受 `net.core.somaxconn` 上限约束。
+
+因此，调大应用 worker 数不一定能解决 accept queue 溢出；要同时检查应用 accept 速度、CPU 调度、FD、内核 backlog、SYN cookies、丢包和负载均衡行为。不同内核版本和发行版默认值可能不同，不能把某个发行版的默认数字写成通用常量。
+
+还要关注：
+- **TIME_WAIT**：主动关闭连接的一端可能积累 TIME_WAIT；短连接、高频主动关闭会增加端口与 socket 状态压力。不要把 TIME_WAIT 简化成“连接泄漏”，应先判断连接生命周期和关闭方向。
+- **临时端口耗尽**：大量出站短连接到相同目标、端口范围较小或 NAT 映射紧张时，可能无法分配源端口；检查 `ip_local_port_range`、连接复用、目标地址分布与 NAT。
+- **conntrack**：容器节点、防火墙或 NAT 路径上的连接跟踪表可能先于应用 FD 达到容量上限。
+- **FD 限额**：进程 `RLIMIT_NOFILE`、容器/节点限制和实际 FD 使用量都要核对。
+
+常用 Linux 观测入口：`ss -s`、`ss -lnt`、`ss -tan`、`/proc/net/sockstat`、`/proc/sys/net/core/somaxconn`、`/proc/sys/net/ipv4/tcp_max_syn_backlog`、`/proc/sys/net/ipv4/ip_local_port_range`。这些是 Linux 排障工具，不应当写成跨平台 Go API。
+
+## 25. HTTP 协议与连接复用的进阶边界
+
+### 25.1 HTTP/2：多路复用不等于没有队头阻塞
+
+HTTP/2 将多个 stream 复用在一条 TCP 连接上，并通过 stream 级与 connection 级 flow-control window 控制接收方缓冲压力：
+- stream window 限制单个 stream 的数据发送量。
+- connection window 限制该连接所有 stream 的聚合数据量。
+- 接收方通过 WINDOW_UPDATE 调整可发送额度；窗口耗尽时发送方需要等待。
+- 单个 stream 被应用层消费缓慢，可能影响该 stream 的流控；连接级窗口耗尽则可能影响同连接其他 stream。
+
+HTTP/2 消除了 HTTP/1.1 应用层请求串行处理的一些限制，但多个 stream 共享底层 TCP 字节流。TCP 丢包会阻塞后续字节交付，因此仍存在传输层队头阻塞。多路复用减少连接数量，不代表无限并发，也不代表慢 stream、连接级流控或 TCP 丢包不会影响其他请求。
+
+### 25.2 HTTP/3：QUIC 改变的是传输层边界
+
+HTTP/3 运行在 QUIC 上，QUIC 使用 UDP 承载并为不同 stream 提供独立、有序的字节流语义：
+- 一个 stream 的丢包恢复通常不会像 TCP 单字节流那样阻塞其他 stream 的数据交付。
+- 连接仍共享拥塞控制、路径带宽、CPU、连接级流控和网络路径；因此不是完全隔离，也不是“丢包没有影响”。
+- QUIC 连接迁移、握手与 0-RTT 有额外安全和部署语义，不能仅把 HTTP/2 换成 UDP。
+- HTTP/3 使用 QPACK 处理头部压缩，动态表依赖与阻塞行为也需要纳入协议实现和配置评估。
+
+截至本课程核对的 Go 标准库文档，`net/http` 原生支持 HTTP/1.x 与 HTTP/2，**并未提供通用内置 HTTP/3 client/server API**。需要 HTTP/3 时，应评估第三方 QUIC/HTTP/3 实现（例如 quic-go），并核对其版本、Go 版本要求、API、维护状态、互操作性、TLS、UDP 网络策略、监控与升级策略。不要把第三方实现的能力写成 Go 标准库能力。
+
+### 25.3 自定义 Transport 的 HTTP/2 默认行为
+
+连接池参数不能脱离协议协商讨论。标准库的 `http.DefaultTransport` 与用户自行创建的 `&http.Transport{}` 在 HTTP/2 默认启用行为上存在差异；自定义 Transport 应明确检查目标 Go 版本的 `ForceAttemptHTTP2` / `Protocols` 配置，并通过 `resp.Proto` 或连接跟踪确认实际协商协议。不能仅因 URL 是 HTTPS 就假设自定义 Transport 一定使用 HTTP/2。
+
+## 26. 压测模型：闭环、开环与协调遗漏
+
+### 26.1 闭环与开环负载模型
+
+**闭环（Closed-loop / concurrency model）**：压测客户端发出请求，等待响应后再发下一个请求，或维持固定数量的并发虚拟用户。服务变慢时，客户端自然降低请求到达速率。这适合模拟“用户等待响应后再操作”的交互，但在过载区可能低估真实到达压力。
+
+**开环（Open-loop / arrival-rate model）**：按预先设定的到达速率独立调度请求，不因前一个请求变慢就自动降低后续请求的计划到达速率。它更适合验证固定外部流量、突发流量和过载保护，但必须控制压测端自身资源，并明确请求积压、丢弃和调度延迟的统计口径。
+
+两种模型回答的问题不同，不应只用“并发数”描述压测负载。报告至少写清：目标到达率还是并发用户数、请求调度策略、连接复用、协议版本、请求大小分布、响应体消费方式和压测端资源。
+
+### 26.2 Coordinated Omission（协调遗漏）
+
+闭环压测在服务响应变慢时，会减少后续请求的发起数量。原本应该在这段时间到达、但因压测客户端仍在等待而没有发出的请求没有进入延迟统计，可能导致尾延迟被低估。这就是协调遗漏。
+
+应对方式：
+- 对有明确到达率目标的系统，优先使用支持独立到达率调度的开环模型。
+- 记录计划发起时间、实际发起时间和完成时间，区分调度延迟与服务端延迟。
+- 使用支持延迟校正的直方图/压测工具时，明确校正算法和统计口径；校正不能替代正确的负载模型。
+- 同时报告实际发出 RPS、完成 RPS、排队/丢弃数量、错误率和延迟分位数，不能只展示目标 RPS。
+
+### 26.3 压测端也可能是瓶颈
+
+压测机 CPU、FD、临时端口、网卡、TLS 客户端能力、连接池和事件循环都可能先达到上限。压测端饱和时，服务端看到的流量可能低于设定值，延迟也可能混入客户端调度与排队时间。
+
+至少执行：
+1. 先做压测端自测，确认它能在目标协议、TLS 和 payload 下产生高于目标的负载。
+2. 客户端与服务端分机部署，必要时多压测节点分摊负载。
+3. 固定预热、稳态和冷却阶段，避免把启动抖动混入稳态数据。
+4. 对比客户端和服务端的请求数、连接数、错误数与时间窗口。
+5. 长稳压测检查连接、goroutine、内存、FD、端口和队列是否持续增长。
+6. 用阶梯负载寻找同时满足吞吐、p99 和错误率目标的持续容量，不把瞬时最大 RPS 当作安全容量。
+
+## 27. 本课新增面试追问与自检
+
+### Q21：Go Netpoller 如何避免每个连接占用一个 OS 线程？
+
+可轮询网络 FD 在暂时无法完成 I/O 时，goroutine 会挂起并登记在 runtime pollDesc 上；操作系统 poller 发现 I/O 就绪后通知 runtime，runtime 再将对应 goroutine 变为 runnable。它与 scheduler 协作，但不是 scheduler 本身；也不意味着所有阻塞系统调用都自动异步化。
+
+### Q22：Context 取消后，直接调用 net.Conn.Read 会立即返回吗？
+
+不会自动保证。Context 不是 net.Conn 的参数，直接阻塞的 Read/Write 需要调用方通过关闭连接或设置 deadline 等方式中断，并处理并发关闭、deadline 竞争和部分写入。HTTP Request Context 则由 net/http 集成到请求生命周期。
+
+### Q23：Linux listen backlog 与 SYN queue 是一回事吗？
+
+不是。Linux 的 listen backlog 主要约束已完成握手、等待 accept 的队列；未完成握手的请求队列另受 tcp_max_syn_backlog 等机制影响。还要检查 somaxconn、accept 速度、FD 和内核版本。
+
+### Q24：HTTP/2 多路复用为什么仍可能有队头阻塞？
+
+HTTP/2 stream 独立，但共享一条 TCP 字节流；TCP 丢包会影响后续字节交付。此外连接级 flow-control window 耗尽也可能限制同连接上的多个 stream。HTTP/3 通过 QUIC 独立 stream 缓解传输层跨 stream 阻塞，但连接仍共享拥塞控制和资源。
+
+### Q25：为什么闭环压测可能低估过载时的 P99？
+
+服务变慢后，闭环客户端会等待响应并减少新请求发起，未发出的计划请求不会进入延迟样本，形成 Coordinated Omission。应按目标选择开环到达率模型，并记录计划/实际发起时间、完成率、排队和丢弃。
+
+新增自检：
+- [ ] 能解释 Go Netpoller、pollDesc 与 scheduler 的协作边界。
+- [ ] 能区分 Context 取消、Conn deadline 与 Close 的语义。
+- [ ] 能区分 Linux SYN queue、accept queue、backlog 与 somaxconn。
+- [ ] 能排查 TIME_WAIT、临时端口、FD 与 conntrack 资源耗尽。
+- [ ] 能解释 HTTP/2 stream/connection flow control 与 TCP 队头阻塞。
+- [ ] 能说明 HTTP/3/QUIC 的收益、共享资源边界和 Go 标准库支持边界。
+- [ ] 能区分闭环/开环压测并解释 Coordinated Omission。
+- [ ] 能证明压测端没有先于服务端达到瓶颈。
