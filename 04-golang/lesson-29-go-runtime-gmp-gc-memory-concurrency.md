@@ -74,7 +74,7 @@ flowchart TD
 
 1. 创建 goroutine：runtime 创建 G，将其放入当前 P 的本地运行队列；队列满时可能转移一批任务到全局队列。
 2. M 持有 P：M 从 P 的本地队列获取可运行 G。
-3. 本地队列为空：尝试从全局队列、网络轮询器或其他 P 获取工作。
+3. 本地队列为空：调度器可尝试从全局队列、其他 P 的本地队列获取工作；在相应调度路径上也会轮询 Netpoller，取回已就绪的网络等待 G，并将其纳入可运行调度路径。这里的“从 Netpoller 获取 G”是 Runtime 调度器消费 Netpoller 返回的就绪 G，不是 Netpoller 从调度器取 G 或自行执行 G。
 4. G 阻塞：例如 channel、锁、系统调用或网络 IO 等待，runtime 根据阻塞类型处理 G/M/P 状态。
 5. G 结束：G 进入 runtime 管理的复用或回收路径。
 
@@ -180,7 +180,7 @@ Go 网络库通常将非阻塞 socket 与 runtime netpoller 配合：IO 尚未�
 2. 若 socket 可读，读取数据并返回。
 3. 若暂不可读，runtime 挂起 goroutine，并关联运行时网络轮询状态。
 4. netpoller 等待内核通知 IO 就绪。
-5. 事件到达后，runtime 将等待的 goroutine 放回可运行路径。
+5. 事件到达后，Netpoller 向 Runtime 报告就绪事件；Runtime 根据等待信息找到关联的 G，并将其放入可运行调度路径（具体入队位置与调度时机由 runtime 实现决定）。
 6. goroutine 被调度后继续读取；仍可能暂不可读，因此需要重试。
 
 ### 4.3 边界
