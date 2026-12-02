@@ -300,3 +300,107 @@ Worker 可能暂停、租约过期后被其他 Worker 接管，旧 Worker 恢复
 - microservices.io: [Transactional Outbox](https://microservices.io/patterns/data/transactional-outbox.html)
 - microservices.io: [Idempotent Consumer](https://microservices.io/patterns/communication-style/idempotent-consumer.html)
 - AWS Prescriptive Guidance: [Saga pattern](https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/saga.html)
+
+
+## 19. Inbox 去重的数据库事务细节
+
+“唯一键冲突表示已处理”是逻辑描述，落到数据库时必须处理数据库对事务错误的具体语义。以 PostgreSQL 为例，普通 INSERT 遇到唯一约束冲突会报错；在默认事务行为下，当前事务进入失败状态，不能简单捕获错误后继续执行后续业务 SQL。
+
+推荐使用数据库原生冲突处理语法，例如：
+
+~~~sql
+INSERT INTO consumer_inbox (consumer_name, event_id, processed_at)
+VALUES ($1, $2, now())
+ON CONFLICT (consumer_name, event_id) DO NOTHING;
+~~~
+
+再根据受影响行数判断本次是否成功取得处理权：
+- 插入 1 行：当前事务首次取得该事件的处理权，可以继续执行业务更新。
+- 插入 0 行：该 consumer/event 组合已存在，按幂等成功路径结束，不重复执行副作用。
+- 其他数据库应使用其等价的原子 insert-if-absent 机制，不要假设所有 SQL 方言和隔离级别行为相同。
+
+Inbox 插入与业务状态更新必须在同一个事务内。若业务更新失败，整个事务回滚，Inbox 记录也必须回滚，消息之后才可安全重试。若业务副作用发生在事务外（HTTP API、邮件、对象存储等），数据库 Inbox 无法单独保证外部副作用 exactly-once；仍需下游幂等键、外部状态查询或补偿。
+
+建议去重键至少明确 consumer/subscriber 范围，避免不同逻辑消费者意外共享去重空间。Inbox 保留周期必须覆盖消息最大重放窗口；过早清理记录会使历史消息重放重新触发副作用。
+
+## 20. 租约领取与 Fencing Token：让状态转换拒绝旧 Worker
+
+租约到期只是允许其他 Worker 尝试接管，不会杀死旧 Worker。旧 Worker 可能经历长时间 STW、网络分区或进程暂停，在租约过期后恢复执行。因此，不能只依赖 `lease_owner` 字符串或本地 Context 判断自己仍拥有任务。
+
+建议任务每次成功领取时生成严格递增的 `lease_epoch`（也可称 fencing token）：
+
+1. **原子领取**：在数据库事务或条件更新中确认任务可领取，设置新 owner、lease_until，并将 epoch 单调递增。
+2. **心跳续租**：更新必须带上 task_id、owner 和本次 epoch；旧 Worker 的续租条件不再匹配。
+3. **完成提交**：状态转为 succeeded 时同样校验 owner 与 epoch，避免旧 Worker 覆盖新 Worker 的任务状态。
+4. **外部写入**：如果 Worker 会修改共享外部资源，下游也必须校验 epoch，只接受不小于当前已接受 epoch 的写入；否则 fencing token 只保护任务表，不能保护外部副作用。
+5. **幂等兜底**：对不支持 fencing 的第三方 API，仍需幂等键、结果查询、对账或补偿。
+
+注意：
+- fencing token 必须对同一受保护资源单调递增；随机 UUID 可识别 owner，但不能表达新旧顺序。
+- token 的比较和资源写入必须由资源所有者原子执行。仅把 epoch 放进请求日志，不会自动阻止旧请求写入。
+- 若任务可被取消或重新调度，状态转换也应使用条件更新，防止迟到的完成回执覆盖 cancelled / superseded 状态。
+- 任务表的条件更新与下游 fencing 属于不同原子边界；不能把两者描述成一个跨系统事务。
+
+这部分聚焦任务系统中的使用方式；分布式锁、租约安全模型和 fencing 的理论边界放在分布式系统课程深入展开。
+
+## 21. Outbox Relay 的顺序、并发与积压治理
+
+Outbox 不只是“定时扫描未发布行”。Relay 本身也是一个分布式消费者，需要定义领取、并发、顺序、重试和清理策略。
+
+### 21.1 Relay 并发领取
+
+多 Relay 实例不能无协调地反复扫描并发布同一批记录。可使用数据库行锁/跳过已锁记录、短租约或 CDC 分区等方式分配工作。具体 SQL 与语义依赖数据库产品和隔离级别。
+
+发布成功后再标记已发布，会留下“Broker 已收到消息、数据库尚未标记”的重复发布窗口；先标记再发布则会留下消息丢失窗口。因此通常选择可能重复的发布路径，再由 Inbox 幂等消费。
+
+### 21.2 同一业务实体的事件顺序
+
+如果同一 aggregate 的事件必须有序：
+- 在 Outbox 记录中保存 aggregate_id 和单调 aggregate_version / sequence。
+- Relay 需要避免同一 aggregate 的较新事件越过尚未成功发布的旧事件。
+- Broker 侧使用 aggregate_id 作为分区键，使同一实体进入同一分区。
+- 消费端仍要校验版本，避免重试、并行处理或重放造成状态倒退。
+
+全局严格顺序会显著限制并行度；优先定义实体级顺序，不要为了“有序”把所有事件压进单一分区。
+
+### 21.3 运行治理
+
+至少监控：
+- Outbox 未发布记录数与最老记录年龄。
+- 创建到发布的延迟分布。
+- Relay 领取失败、发布失败和重复发布次数。
+- 单 aggregate 堵塞时间与热点分布。
+- Outbox 表增长速度、索引膨胀和清理延迟。
+
+清理前要确认消息已发布、保留期已满足、审计/重放需求已覆盖。不要在没有归档策略时无限保留，也不要只按 created_at 删除仍处于 pending 的事件。
+
+## 22. errgroup 的并发限制陷阱
+
+`errgroup` 来自 `golang.org/x/sync/errgroup`，不是 Go 标准库包；应由项目通过 Go Modules 锁定具体依赖版本。
+
+`SetLimit(n)` 限制的是 Group 中当前活动的 goroutine 数量。达到上限后，`Group.Go` 会阻塞调用方直到出现空位；这个等待本身不会因为 `WithContext` 的派生 Context 被取消而自动中断。
+
+需要特别避免：
+- **嵌套提交导致自锁**：limit 已满时，组内任务再调用同一个 group 的 `Go`，可能等待自己释放名额而死锁。
+- **提交方无法及时退出**：主 goroutine 在 `Go` 上阻塞时，即使业务 Context 已取消，也不能假设提交动作会立即返回。
+- **动态改 limit**：活动任务仍在运行时修改 SetLimit 不安全。
+- **把 SetLimit 当作完整队列**：它没有提供显式队列长度、拒绝策略、任务优先级或排队超时；需要这些语义时使用专门的有界 Worker Pool 或 Context 感知信号量。
+
+若要在达到上限时立即拒绝，可评估 `TryGo` 并显式处理返回 false；若要等待名额但允许取消，应使用支持 Context 的获取机制。无论采用哪种方式，都要为任务内部 I/O 设置 deadline，并验证取消后 goroutine 最终能退出。
+
+### Q11：PostgreSQL Inbox 为什么常用 ON CONFLICT DO NOTHING？
+
+普通唯一键冲突会使当前事务失败，不能简单捕获后继续同一事务中的业务 SQL。使用 `ON CONFLICT DO NOTHING` 可以把“首次插入”与“已存在”变成可判断的原子结果，再在同一事务内执行或跳过业务更新。
+
+### Q12：任务租约过期后，为什么旧 Worker 仍可能破坏数据？
+
+租约到期不会终止旧进程或网络请求。旧 Worker 可能暂停后恢复，并继续写外部系统。需要递增 fencing token，并由真正持有共享状态的下游原子校验新旧 token；仅更新任务表状态不够。
+
+### Q13：Outbox Relay 为什么通常接受重复发布？
+
+数据库提交和 Broker 发布通常不处于同一个原子事务。发布后标记可能失败，重试就会重复；若先标记再发，崩溃则可能丢消息。选择至少一次发布，再由消费者 Inbox 幂等处理，是更可控的故障语义。
+
+### Q14：errgroup.SetLimit 是否等价于有界 Worker Pool？
+
+不等价。它限制活动 goroutine 数，但提交方可能阻塞在 Go 调用上，没有独立的有界任务队列、拒绝策略和排队超时；嵌套提交还可能死锁。复杂消费场景应显式设计 Worker Pool。
+
