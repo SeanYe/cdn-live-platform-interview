@@ -34,6 +34,7 @@
 | 分布式数据一致性与缓存一致性 | 未开始 | 0 | — | 一致性语义、Cache-Aside 竞态、版本门禁、可靠失效、多级缓存、读副本延迟、墓碑、缓存保护与一致性 SLO |
 | 分布式存储分片与在线迁移 | 未开始 | 0 | — | 分片键、逻辑桶、路由 epoch、一致性哈希、快照复制、增量追平、数据校验、切流与回滚 |
 | 分布式数据库事务与跨分片查询 | 未开始 | 0 | — | 单/跨分片事务、全局二级索引、唯一键目录、Fan-out、聚合归并、稳定分页、JOIN 与全局快照语义 |
+| 分布式数据库高可用与数据恢复 | 未开始 | 0 | — | RPO/RTO、复制 ACK 与 WAL 位点、仲裁和 fencing、故障切换、旧主重建、备份、PITR 与恢复演练 |
 | Linux 虚拟内存与回收 | 未开始 | 0 | — | 页表、缺页、Page Cache、writeback、reclaim、swap、cgroup memory |
 | Linux 文件系统与存储 IO | 未开始 | 0 | — | VFS、inode/dentry、extent、fsync、rename、块层、inode 与 deleted-open 排障 |
 | Linux 网卡数据路径与高 PPS | 未开始 | 0 | — | NIC RX/TX Queue、DMA、NAPI、softirq、RSS/RPS/RFS/XPS、offload 与丢包定位 |
