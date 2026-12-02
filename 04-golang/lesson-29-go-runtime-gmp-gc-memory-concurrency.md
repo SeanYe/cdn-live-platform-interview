@@ -166,6 +166,8 @@ func startWorkers(ctx context.Context, n, queueSize int, handle func(context.Con
 
 生产实现还应定义 jobs 的关闭责任、队列满时的背压策略，以及 worker 退出与调用方之间的同步关系。不能让多个发送方随意 close 同一个 channel。
 
+**取消竞态边界：**当 `ctx.Done()` 与 `jobs` 接收同时就绪时，`select` 会从就绪分支中伪随机选择，因此取消发生后仍可能再取出并启动一个任务。该示例表达的是协作式停止，不承诺取消瞬间绝不启动新任务；`handle` 本身也必须响应传入的 Context。若业务要求严格禁止取消后的新任务启动，需要由统一调度者串行化“派发任务”和“进入停止态”的状态转换；仅在调用 `handle` 前增加一次 `ctx.Err()` 检查，仍不能消除检查之后发生取消的竞态。
+
 ## 4. Netpoller：网络 IO 与调度协作
 
 ### 4.1 为什么连接数不必等于线程数
@@ -669,6 +671,11 @@ Go 高并发服务的性能分析，我会从 runtime 调度、网络 IO、内�
 - [Go diagnostics](https://go.dev/doc/diagnostics)
 - [Go pprof blog](https://go.dev/blog/pprof)
 - [Go runtime source](https://github.com/golang/go/tree/master/src/runtime)
+- [Go 1.25 Release Notes：Container-aware GOMAXPROCS](https://go.dev/doc/go1.25)
+- [Go 1.26 Release Notes：Green Tea GC、Scheduler Metrics 与 Goroutine Leak Profile](https://go.dev/doc/go1.26)
+- [Go runtime/metrics](https://pkg.go.dev/runtime/metrics)
+- [Go context package](https://pkg.go.dev/context)
+- [Go sync/atomic package](https://pkg.go.dev/sync/atomic)
 
 > 复习要求：不仅能背诵机制，还要说明目标 Go 版本、观测证据、业务影响和验证方法。对 runtime 内部实现细节，优先查阅对应 Go 版本源码与官方文档。
 
