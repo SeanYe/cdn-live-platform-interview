@@ -71,6 +71,8 @@
 
 - [第四十一课：Go API 设计实战——HTTP、REST、契约治理与版本演进](lesson-41-go-api-design-http-rest-openapi-versioning.md)：掌握 REST 资源建模、HTTP 方法与状态码、请求校验、分页、幂等键、ETag 条件更新、OpenAPI、兼容性演进、Go Handler、中间件、限流与 CDN 控制面 API 设计。
 
+- [第四十二课：Go 高级语言机制与工具链治理——泛型、反射、unsafe 与 Modules](lesson-42-go-advanced-language-mechanisms-toolchain.md)：掌握类型集与泛型约束、泛型和接口的选型、反射边界与性能治理、unsafe 指针规则、Go Modules/MVS、go.work、多模块协作和工具链可复现构建。
+
 
 
 
