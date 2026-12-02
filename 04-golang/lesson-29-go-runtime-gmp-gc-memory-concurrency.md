@@ -1326,7 +1326,7 @@ pprof 与 execution trace 是诊断工具，不应取代常规指标、日志和
 
 ### 19.2 runtime/metrics：读取 Go Runtime 指标
 
-Go 提供 `runtime/metrics` 包读取一组 runtime 指标。可先读取可用描述，再按目标 Go 版本选择指标；指标名称和语义应以部署版本的文档为准。
+Go 提供 `runtime/metrics` 包读取一组 runtime 指标。可先读取可用描述，再按目标 Go 版本选择指标；指标名称和语义应以部署版本的文档为准。 下方示例中的 `/sched/goroutines:goroutines` 属于 Go 1.26 新增的调度指标；在更早版本上读取时会得到 `metrics.KindBad`，因此示例显式处理不支持的指标。
 
 ```go
 package main
@@ -1348,9 +1348,11 @@ func printRuntimeMetrics() {
     for _, sample := range samples {
         switch sample.Value.Kind() {
         case metrics.KindUint64:
-            fmt.Printf("%s = %d\\n", sample.Name, sample.Value.Uint64())
+            fmt.Printf("%s = %d\n", sample.Name, sample.Value.Uint64())
         case metrics.KindFloat64:
-            fmt.Printf("%s = %f\\n", sample.Name, sample.Value.Float64())
+            fmt.Printf("%s = %f\n", sample.Name, sample.Value.Float64())
+        case metrics.KindBad:
+            fmt.Printf("%s is unsupported by this Go runtime\n", sample.Name)
         }
     }
 }
