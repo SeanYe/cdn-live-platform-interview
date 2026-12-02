@@ -235,7 +235,7 @@ Go GC 主要回收堆上不可达对象，降低手动管理内存的负担。GC
 - GOGC 控制堆增长目标相关的 GC 触发策略；默认值及具体算法应以目标版本文档为准。
 - GOGC 越低，通常更积极触发 GC，可能降低堆增长但增加 GC CPU 成本。
 - GOGC 越高，通常允许堆增长更多，可能减少 GC 频率但增加内存峰值。
-- GOGC=off 可关闭基于堆增长目标的自动 GC 触发策略，不代表内存不再受限或永远不会发生其他内存管理行为。
+- `GOGC=off` 会关闭基于堆增长目标的 GC 触发；但若配置了 `GOMEMLIMIT`，runtime 仍会为尽力遵守软内存限制而触发 GC，显式调用 `runtime.GC` 也仍可请求 GC。它不代表 GC 在所有条件下都绝不会运行。
 
 ### 6.5 GOMEMLIMIT
 
@@ -284,7 +284,7 @@ Go 1.26 将此前在 Go 1.25 中以实验形式提供的 Green Tea GC 默认启�
 
 Go 1.26 还提供实验性的 goroutine leak profile：
 - 构建时设置 `GOEXPERIMENT=goroutineleakprofile` 后，可通过 `runtime/pprof` 的 `goroutineleak` profile 以及 `net/http/pprof` 的 `/debug/pprof/goroutineleak` 端点查看疑似泄漏 goroutine。
-- 该实验主要识别阻塞在 channel、Mutex、Cond 等并发原语上且不可能再解除阻塞的 goroutine；它不是对所有“业务上不再需要但仍可运行”的 goroutine 的通用检测器。
+- 该实验主要识别阻塞在 channel、Mutex、Cond 等并发原语上且从 runtime 的可达性分析看不可能再解除阻塞的 goroutine；若阻塞原语仍可从全局变量或可运行 goroutine 的局部变量到达，检测器可能无法识别。它不是对所有“业务上不再需要但仍可运行”的 goroutine 的通用检测器。
 - 该能力仍是实验特性，不能替代 goroutine 生命周期设计、取消传播、队列容量治理和常规 goroutine profile。
 
 ## 7. 并发原语与 Go Memory Model
