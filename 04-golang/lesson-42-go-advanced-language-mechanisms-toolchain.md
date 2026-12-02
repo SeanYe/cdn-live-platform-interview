@@ -193,6 +193,61 @@ go list -deps ./...
 - 评估是否提交 go.work；团队若不采用统一 workspace，通常避免把个人本地工作区状态提交到仓库。
 - CI 和发布构建应明确是否启用 workspace，防止本地构建使用本地模块而 CI 使用远端版本。
 - 多模块仓库需明确模块版本、发布顺序、内部依赖升级和兼容策略。
+- 使用 `GOWORK=off` 可在 CI 中显式关闭 workspace，验证单模块发布构建；若项目有意依赖 workspace，则应在 CI 中使用受版本控制的 go.work，并验证各模块的发布构建。
+- `go work sync` 会把 workspace 中选定的依赖版本同步到各模块的 go.mod；执行后应审查每个模块的差异，不能把它当作无副作用的格式化命令。
+
+### 5.4 模块路径、语义化版本与兼容性
+
+Go Module 的版本治理不只是选择一个依赖版本，还包括模块身份和导入路径：
+
+- 模块在 v0 阶段不承诺稳定兼容；进入 v1 后，应按语义化版本约定维护兼容性。
+- v2 及更高主版本通常必须在模块路径中加入主版本后缀，例如 `example.com/library/v2`；调用方的 import path 也随之变化。不能只把 Git tag 从 v1 改成 v2。
+- 不兼容变更应提升主版本；向后兼容的功能增加通常提升次版本，兼容性修复提升补丁版本。
+- `retract` 用于模块作者声明不应使用的错误发布版本；`exclude` 是主模块对特定版本的图约束，不是对整个生态发布一个全局禁用规则。
+- 伪版本用于引用尚未打正式 tag 的提交，应由 Go 命令根据提交生成，不要手工拼写时间戳和哈希。
+
+### 5.5 校验和、代理与私有模块隐私
+
+依赖完整性与下载来源需要分开治理：
+
+- `go.sum` 保存模块 zip 内容及 go.mod 文件的校验和；公开模块缺少本地校验记录时，Go 默认通过 checksum database（通常是 sum.golang.org）验证并写入校验信息。
+- `go mod verify` 检查模块缓存中已下载的 zip 和解压目录是否被修改；它不会下载所有缺失模块，也不能替代模块下载时的校验和验证。
+- 不要在生产 CI 中无理由设置 `GOSUMDB=off`，否则会削弱对尚未记录的公开模块内容的校验保护。
+- 私有模块配置要区分“直连 VCS”与“私有代理”两种模式：
+  - 直连私有仓库：配置 `GOPRIVATE=git.corp.example.com`；它默认同时作为 `GONOPROXY` 和 `GONOSUMDB` 的匹配规则，使私有路径不发送给公共代理或公共 checksum database，并按组织要求配置 Git 凭证。
+  - 私有代理统一代理公有和私有模块：配置 `GOPROXY=https://proxy.corp.example.com`，并按私有路径配置 `GONOSUMDB`；此模式通常不要设置会让 Go 绕过代理直连 VCS 的 `GOPRIVATE` / `GONOPROXY`。
+  - 私有代理只服务私有模块、公共模块再回退公共代理时，必须理解 GOPROXY 的回退状态码：默认仅在 404/410 等可回退响应时继续尝试后续代理。错误配置可能把不存在的私有模块路径泄露给公共代理。
+- `GOPRIVATE`、`GONOPROXY`、`GONOSUMDB` 的职责不同；不要把它们当成可互换的“私有仓库开关”。
+
+### 5.6 依赖升级、供应链检查与离线构建
+
+建议把依赖治理做成可重复的审查流程，而不是只在构建失败时运行 `go mod tidy`：
+
+```bash
+# 查看当前构建列表、可升级版本和依赖来源
+go list -m all
+go list -m -u all
+go mod graph
+go mod why -m example.com/module
+
+# 检查依赖声明是否与源码一致；-diff 只输出差异，不改写文件
+go mod tidy -diff
+go mod verify
+
+# 显式升级目标模块，再审查 go.mod / go.sum 差异
+go get example.com/module@vX.Y.Z
+go mod tidy
+
+# 已知漏洞检查；应结合调用路径和漏洞适用条件评估
+govulncheck ./...
+```
+
+审查升级时至少检查：直接/传递依赖变化、模块 Go 版本要求、变更日志、已知漏洞、许可证、弃用/撤回版本、构建标签、平台差异和行为兼容性。漏洞扫描结果需要结合实际可达调用路径判断，不应把“存在受影响版本”与“漏洞必然可利用”画等号。
+
+如需离线或供应链受控构建，可评估 `vendor/`：
+- `go mod vendor` 将当前模块构建/测试所需包复制到 vendor，并生成 `vendor/modules.txt`；对符合条件的 Go 版本，构建命令可自动使用它。
+- Vendor 可降低构建时对网络和模块缓存的依赖，但会增加仓库体积与更新责任；升级依赖后必须重新生成并审查 vendor 差异。
+- Vendor 不是依赖审查或漏洞扫描的替代品；仍需维护 go.mod/go.sum 并执行安全检查。
 
 ## 6. Go 工具链与构建可复现性
 
@@ -206,9 +261,10 @@ go list -deps ./...
 ### 6.2 构建环境记录
 
 至少记录：
-- Go 工具链版本、模块依赖版本和校验。
-- GOOS、GOARCH、CGO_ENABLED、构建标签和关键环境变量。
-- 编译参数、链接参数、VCS 元数据策略。
+- Go 工具链版本，以及 go.mod 中的 go / toolchain 指令；明确 GOTOOLCHAIN 策略。
+- 模块依赖版本、go.sum 校验和、私有代理/校验服务配置及依赖扫描结果。
+- GOOS、GOARCH、CGO_ENABLED、构建标签、GOWORK 和关键环境变量。
+- 编译参数、链接参数、VCS 元数据策略，以及是否启用 vendor。
 - Git commit、构建流水线版本和最终制品摘要。
 
 常见排查：
