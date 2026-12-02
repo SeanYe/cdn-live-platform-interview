@@ -272,13 +272,16 @@ go tool pprof http://127.0.0.1:6060/debug/pprof/allocs
 
 ### 7.2 Happens-before 与数据竞争
 
-Go Memory Model 定义并发读写之间何时建立可见性与顺序保证。常见同步关系包括：
-- Mutex 的 Unlock 与后续成功 Lock 建立同步关系。
-- channel 发送与对应接收建立规范定义的同步关系。
-- atomic 操作具有规范定义的同步语义。
-- goroutine 启动、初始化与退出的同步关系需要按规范具体判断。
+Go Memory Model 定义并发读写之间何时建立可见性与顺序保证。分析时要区分 goroutine 内的 sequenced-before、同步操作建立的 synchronized-before，以及二者传递闭包形成的 happens-before。
 
-数据竞争是多个 goroutine 并发访问同一内存位置、至少一个为写且缺少正确同步。不能依赖“本机跑起来没问题”。
+常见同步关系与边界：
+- 对同一把 Mutex，某次 Unlock synchronizes-before 后续成功 Lock 返回；由此建立受保护数据的可见性。不能把不同锁或未配对的锁操作视为同步。
+- channel send synchronizes-before 对应 receive 完成；无缓冲 channel 的 receive synchronizes-before 对应 send 完成；close synchronizes-before 因 channel 关闭而返回零值的 receive。缓冲 channel 还存在容量相关的同步规则，不能把无缓冲 channel 的双向握手关系直接套用到缓冲 channel。
+- Go 1.19 起明确规定，sync/atomic 的所有原子操作表现得如同按某个顺序一致（sequentially consistent, SC）的全序执行；若原子操作 A 的效果被原子操作 B 观察到，则 A synchronizes-before B。Go 不提供 C/C++ 式 relaxed、acquire、release 等可选内存序。
+- go 语句启动 goroutine synchronizes-before 新 goroutine 开始执行；但 goroutine 退出本身不会自动与其他 goroutine 建立同步。若需要确认后台 goroutine 已完成并读取其写入结果，必须使用 WaitGroup、channel、锁等同步机制。
+- sync.Once、WaitGroup、Cond 等抽象的同步保证应以各自标准库文档为准，不能仅凭“调用顺序”推断可见性。
+
+数据竞争是同一内存位置上的读写或写写操作至少有一个是普通（非同步）访问，且相关操作之间不存在 happens-before 顺序。对无数据竞争程序，Go 提供 DRF-SC 保证：其执行结果等价于 goroutine 执行的某种顺序一致交错。不要把 Go 对数据竞争程序的实现约束误解为允许依赖竞态行为。
 
 ~~~bash
 go test -race ./...
@@ -329,6 +332,53 @@ if errors.Is(context.Cause(ctx), ErrSuperseded) {
 - `AfterFunc` 的 stop 函数不会等待回调执行完毕。若清理必须完成后才能继续，调用方还需要通过 channel、WaitGroup 等方式显式等待。
 - CancelFunc 只发出协作式取消信号，不会强制终止 goroutine，也不会等待其退出；调用方仍需设计退出确认与资源回收。
 - 对请求派生的 Context，及时调用 cancel 释放关联资源；不要把 Context 存进结构体，通常应作为函数第一个参数显式传递。
+
+### 7.5 Atomic 的内存序、类型化 API 与 Value 约束
+
+Go 的 atomic 不是“只保证单变量读写不撕裂”的弱原子模型。自 Go 1.19 的 Memory Model 修订起，所有 sync/atomic 操作均为顺序一致（SC）；Go 没有向业务代码暴露 relaxed/acquire/release 等内存序参数。因此，原子操作既提供目标变量的原子性，也可在读写配对被观察到时建立跨 goroutine 的同步关系。但这仍不意味着多个独立原子操作自动组成一个事务。
+
+**API 与版本边界：**
+
+| API | 版本 | 使用说明 |
+|---|---:|---|
+| atomic.AddInt64、LoadInt64、StoreInt64、CompareAndSwapInt64 等函数 | 早期版本已有 | 仍可使用；同一变量的所有并发访问必须采用一致的原子访问策略 |
+| atomic.Int64、atomic.Bool、atomic.Pointer[T] 等类型化原子类型 | Go 1.19 | 零值可直接使用；首次使用后不得复制，通常通过指针接收者访问 |
+| atomic.Value.CompareAndSwap、Swap | Go 1.17 | 对 Value 提供 CAS/交换能力；仍受具体类型一致性约束 |
+| 类型化原子整数的 And / Or 等位运算方法 | Go 1.23 | 需以目标 Go 版本的 sync/atomic 文档为准 |
+
+旧式函数与类型化原子类型都遵循 Go 的 SC 语义。类型化 API 的主要价值是将原子访问封装在类型方法中，减少误用普通读写的机会；它们并不会自动保护周边字段。类型化原子值在首次使用后不得复制，包括把包含已使用原子字段的结构体按值复制、传值或放入可能复制元素的容器。
+
+**atomic.Value 的约束：**
+
+- 零值可用；尚未 Store 时，Load() 返回 nil。
+- Store、Swap 以及 CompareAndSwap 对同一个 Value 必须使用相同的具体动态类型；类型不一致会 panic。
+- Store(nil)、Swap(nil) 会 panic；CompareAndSwap(old, nil) 也会 panic。这里的 nil 指 nil interface；若确实需要表示“当前无配置”，应使用明确的包装结构体字段或其他状态表达，而不是直接 Store(nil)。
+- 第一次 Store 后不得复制该 Value。
+- Value 只保证对其保存的值进行原子发布/替换；若保存的是指针，发布后仍应将指向的对象视为不可变，或另行同步其内部可变字段。
+
+示例：通过 atomic.Pointer 发布不可变配置快照：
+
+~~~go
+type Config struct {
+    Origin string
+    Timeout time.Duration
+}
+
+type ConfigStore struct {
+    current atomic.Pointer[Config]
+}
+
+func (s *ConfigStore) Load() *Config {
+    return s.current.Load()
+}
+
+func (s *ConfigStore) Publish(next *Config) {
+    // 发布后不再原地修改 next；更新时构造新的 Config。
+    s.current.Store(next)
+}
+~~~
+
+此模式适合读多写少的配置快照：读者无需持锁即可读取同一份已发布对象。前提是发布后的对象不可变；若读者和写者继续并发修改 Config 字段，原子指针本身不会保护这些字段。若需要对多个字段执行读—改—写并维持业务不变量，应优先使用 Mutex，或在不可变快照上构造新对象后整体替换。
 
 ## 8. 性能分析工具链
 
@@ -1464,7 +1514,9 @@ func (s *Stats) Snapshot() (int64, bool) {
 - 一个变量的所有并发访问都使用原子操作，避免与普通读写混用。
 - 明确操作的线性化点和状态转换条件。
 - 不要误以为多个原子操作组合后自动成为事务。
-- 优先使用类型化原子类型（如 `atomic.Int64`、`atomic.Bool`），并遵循其零值和拷贝约束。
+- 优先使用类型化原子类型（如 `atomic.Int64`、`atomic.Bool`、`atomic.Pointer[T]`），零值可用，但首次使用后不得复制；包含已使用原子字段的结构体也不得按值复制。
+- Go 的 atomic 操作是顺序一致（SC），不是可配置的弱内存序；原子操作只覆盖目标变量，不自动保护关联对象或多个字段组成的业务不变量。
+- 使用 `atomic.Value` 时，所有 Store/Swap/CAS 必须保持相同具体类型，不能 Store(nil)，并且首次 Store 后不得复制；读取到指针不代表其指向对象可以无同步地修改。
 - 对复杂状态优先考虑 Mutex，避免手写难以验证的并发协议。
 
 ### 21.5 CAS 循环：原子更新的基本模式
