@@ -73,7 +73,7 @@
 
 ## 课程
 
-- [第二十九课：Go Runtime 深入——GMP 调度、GC、内存管理与高并发实战](lesson-29-go-runtime-gmp-gc-memory-concurrency.md)：掌握 G/M/P 调度、Work Stealing、抢占、goroutine 生命周期、Netpoller/epoll、TCP 连接状态、FD/Socket、百万连接内存估算、mcache/mcentral/mheap、Tiny/Small/Large 分配、逃逸分析、三色标记与写屏障、GOGC/GOMEMLIMIT、sync.Pool、Mutex/RWMutex、Atomic/CAS、ABA、False Sharing，以及 benchmark、CPU/Heap/Allocs/Mutex/Block/Goroutine pprof、Execution Trace、runtime/metrics、RED/USE、Histogram、标签基数治理与 CDN Edge 生产可观测性。
+- [第二十九课：Go Runtime 深入——GMP 调度、GC、内存管理与高并发实战](lesson-29-go-runtime-gmp-gc-memory-concurrency.md)：掌握 G/M/P 调度、Work Stealing、抢占、goroutine 生命周期、Netpoller/epoll、TCP 连接状态、FD/Socket、百万连接内存估算、mcache/mcentral/mheap、Tiny/Small/Large 分配、逃逸分析、三色标记与写屏障、GOGC/GOMEMLIMIT、sync.Pool、Mutex/RWMutex、Atomic/CAS、ABA、False Sharing，以及 benchmark、CPU/Heap/Allocs/Mutex/Block/Goroutine pprof、Execution Trace 和 runtime/metrics。服务级 RED/USE、Histogram、标签基数、告警与 SLO 体系统一由第三十六课负责。
 
 - [第三十课：Go 高并发网络服务设计与性能调优实战](lesson-30-go-high-concurrency-network-service-tuning.md)：掌握容量估算、HTTP 连接管理、连接池、有界并发、背压、限流熔断、缓存、优雅关闭、可观测性与压测调优；进阶覆盖队列容量推导、多租户公平性、noisy neighbor 隔离、过载保护状态机、重试预算与故障演练。
 - [第三十一课：Go 服务工程化、可靠性与生产交付](lesson-31-go-production-engineering-reliability-delivery.md)：掌握配置管理与原子切换、依赖隔离、API 兼容、灰度发布与回滚、健康检查、生命周期、安全工程、可复现构建、Runbook，以及 CDN 控制面/数据面职责与配置发布闭环。
