@@ -28,6 +28,7 @@
 - [第七十一课：分布式存储架构、数据分片与在线扩缩容](lesson-71-distributed-storage-sharding-online-migration.md)：掌握分片键、逻辑桶、一致性哈希、路由 epoch、在线迁移、增量追平、数据校验、切流与安全回滚。
 - [第七十二课：分布式数据库事务、全局索引与跨分片查询优化](lesson-72-distributed-transactions-global-indexes-cross-shard-query.md)：掌握跨分片事务取舍、全局二级索引、唯一键目录、Fan-out 查询、聚合归并、稳定分页与快照语义。
 - [第七十三课：分布式数据库高可用、复制拓扑、故障切换与数据恢复](lesson-73-distributed-database-ha-replication-failover-recovery.md)：掌握 RPO/RTO、复制确认语义、WAL 位点、仲裁与 fencing、故障切换状态机、旧主重建、备份和 PITR。
+- [第七十四课：分布式数据库性能诊断、容量建模与查询优化](lesson-74-distributed-database-performance-capacity-query-optimization.md)：掌握 SLO、工作负载建模、Little's Law、执行计划、锁与 IO 诊断、连接池容量、开环/闭环压测和性能优化闭环。
 
 ## 模块边界
 
