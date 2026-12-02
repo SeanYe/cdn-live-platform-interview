@@ -32,6 +32,7 @@
 | 分布式配置管理与安全发布 | 未开始 | 0 | — | 不可变版本、Schema 校验、推拉分发、原子加载、灰度门禁、离线收敛、权限审计与回滚 |
 | 分布式事件驱动架构与可靠消息投递 | 未开始 | 0 | — | 事件契约、Outbox/CDC、消息顺序、消费确认、重试与死信、Schema 演进、重放和端到端 SLO |
 | 分布式数据一致性与缓存一致性 | 未开始 | 0 | — | 一致性语义、Cache-Aside 竞态、版本门禁、可靠失效、多级缓存、读副本延迟、墓碑、缓存保护与一致性 SLO |
+| 分布式存储分片与在线迁移 | 未开始 | 0 | — | 分片键、逻辑桶、路由 epoch、一致性哈希、快照复制、增量追平、数据校验、切流与回滚 |
 | Linux 虚拟内存与回收 | 未开始 | 0 | — | 页表、缺页、Page Cache、writeback、reclaim、swap、cgroup memory |
 | Linux 文件系统与存储 IO | 未开始 | 0 | — | VFS、inode/dentry、extent、fsync、rename、块层、inode 与 deleted-open 排障 |
 | Linux 网卡数据路径与高 PPS | 未开始 | 0 | — | NIC RX/TX Queue、DMA、NAPI、softirq、RSS/RPS/RFS/XPS、offload 与丢包定位 |
