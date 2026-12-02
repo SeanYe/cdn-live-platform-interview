@@ -361,6 +361,9 @@ flowchart TD
 - [Go Security Policy](https://go.dev/security/policy)
 - [Go Vulnerability Management](https://go.dev/security/vuln/)
 - [Kubernetes Probes](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/)
+- [Kubernetes Pod Termination](https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/)
+- [Go net/http Server.Shutdown](https://pkg.go.dev/net/http#Server.Shutdown)
+- [Go os/signal.NotifyContext](https://pkg.go.dev/os/signal#NotifyContext)
 - [Google SRE Book：Release Engineering](https://sre.google/sre-book/release-engineering/)
 - [Google SRE Workbook：Incident Response](https://sre.google/workbook/incident-response/)
 
