@@ -8,6 +8,27 @@
 
 本模块关注 Go 应用自身的语言机制、运行时、并发模型、网络编程和工程实践。容器编排、Kubernetes API/控制器、集群网络、存储、调度器、GitOps、Service Mesh 与 KEDA 等平台级主题统一放在 [11-cloud-native](../11-cloud-native/README.md)。Go 程序在 Kubernetes 中的信号处理、资源限制和优雅终止等应用侧实现仍可作为 Go 知识点引用，平台行为以云原生模块为准。
 
+## 课程职责与边界
+
+| 课程 | 核心职责 | 与相邻课程的边界 |
+|---|---|---|
+| 29 Runtime 与并发 | GMP、Netpoller 内部协作、GC、分配器、Memory Model、pprof/trace 的 Runtime 诊断 | 解释 Go 进程内部机制，不展开服务容量与协议调优 |
+| 30 高并发网络服务 | 容量模型、HTTP/TCP、连接池、背压、限流、压测和过载治理 | 使用 Runtime 能力解决服务问题，不重复讲 GC/调度器实现 |
+| 31 生产工程化 | 配置、依赖隔离、发布、健康检查、应用生命周期与终止排空 | 只讲 Go 应用侧如何配合平台；Kubernetes 控制面和集群机制归 11 |
+| 32 分布式任务 | 消息语义、Inbox/Outbox、任务租约、Worker、Saga | 聚焦异步任务与事件处理，不替代 39 的一致性理论 |
+| 33 RPC/gRPC | Protobuf 契约、ClientConn、Resolver、Deadline、重试、Streaming | 聚焦同步服务间通信；异步消息语义归 32 |
+| 34 安全 | 身份、授权、多租户、凭证、输入边界和供应链 | 讲应用安全控制，不替代平台安全和组织安全治理 |
+| 35 测试质量 | 单测、集成、契约、竞态、Fuzz、Benchmark、故障注入 | 讲如何验证系统，不重复 30 的容量设计本身 |
+| 36 可观测性/SRE | 服务级 Metrics/Logs/Traces、SLI/SLO、告警与事件响应 | 讲生产观测体系；Runtime 指标和 profile 原理归 29 |
+| 37 数据库 | database/sql、连接池、事务、SQL 与迁移 | 聚焦关系型数据库访问；Redis 缓存归 38 |
+| 38 缓存 | Redis、多级缓存、失效、一致性窗口和热点治理 | 聚焦缓存工程；通用分布式锁和租约理论归 39 |
+| 39 分布式系统 | 一致性、CAP/PACELC、共识、锁、租约、Fencing 与恢复 | 讲跨节点正确性边界，不重复 32 的消息实现细节 |
+| 40 软件架构 | 模块边界、依赖方向、DDD、事务边界与 Go 包设计 | 讲代码组织和领域建模，不绑定某一种基础设施 |
+| 41 API 设计 | HTTP/REST、状态码、幂等、分页、ETag、OpenAPI | 聚焦对外/业务 API 契约；内部 RPC 归 33 |
+| 42 语言机制与工具链 | 泛型、反射、unsafe、Modules、Workspace、工具链与构建治理 | 讲编译期机制和依赖/构建供应链，不重复 31 的完整 CI 发布流程 |
+
+课程中的案例可以交叉引用，但应以“主责课程”深入讲解，其他课程只保留必要上下文和链接，避免同一知识点多处重复维护。
+
 ## 语言与运行时
 - GMP、工作窃取、系统调用与抢占。
 - Goroutine 生命周期与栈增长。
@@ -71,7 +92,7 @@
 
 - [第四十一课：Go API 设计实战——HTTP、REST、契约治理与版本演进](lesson-41-go-api-design-http-rest-openapi-versioning.md)：掌握 REST 资源建模、HTTP 方法与状态码、请求校验、分页、幂等键、ETag 条件更新、OpenAPI、兼容性演进、Go Handler、中间件、限流与 CDN 控制面 API 设计。
 
-- [第四十二课：Go 高级语言机制与工具链治理——泛型、反射、unsafe 与 Modules](lesson-42-go-advanced-language-mechanisms-toolchain.md)：掌握类型集与泛型约束、泛型和接口的选型、反射边界与性能治理、unsafe 指针规则、Go Modules/MVS、go.work、多模块协作和工具链可复现构建。
+- [第四十二课：Go 高级语言机制与工具链治理——泛型、反射、unsafe 与 Modules](lesson-42-go-advanced-language-mechanisms-toolchain.md)：掌握类型集与泛型约束、泛型和接口的选型、反射边界与性能治理、unsafe 指针规则、Go Modules/MVS/语义化版本、go.sum 与校验和数据库、私有模块代理、go.work、多模块协作、依赖漏洞检查、vendor 与工具链可复现构建。
 
 
 
