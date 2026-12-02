@@ -299,6 +299,8 @@ Worker 可能暂停、租约过期后被其他 Worker 接管，旧 Worker 恢复
 - Apache Kafka Documentation: [Design](https://kafka.apache.org/documentation/#design)
 - microservices.io: [Transactional Outbox](https://microservices.io/patterns/data/transactional-outbox.html)
 - microservices.io: [Idempotent Consumer](https://microservices.io/patterns/communication-style/idempotent-consumer.html)
+- PostgreSQL: [INSERT / ON CONFLICT](https://www.postgresql.org/docs/current/sql-insert.html)
+- Go x/sync: [errgroup](https://pkg.go.dev/golang.org/x/sync/errgroup)
 - AWS Prescriptive Guidance: [Saga pattern](https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/saga.html)
 
 
