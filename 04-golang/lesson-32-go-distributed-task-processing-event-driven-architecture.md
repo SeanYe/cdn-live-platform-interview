@@ -351,17 +351,86 @@ Outbox 不只是“定时扫描未发布行”。Relay 本身也是一个分布�
 
 ### 21.1 Relay 并发领取
 
-多 Relay 实例不能无协调地反复扫描并发布同一批记录。可使用数据库行锁/跳过已锁记录、短租约或 CDC 分区等方式分配工作。具体 SQL 与语义依赖数据库产品和隔离级别。
+多 Relay 实例不能无协调地反复扫描并发布同一批记录。数据库轮询模式可以使用短租约 + 行锁领取；**领取事务只负责持久化领取权，不能在持有数据库事务和行锁时等待 Broker 网络调用**。典型流程是：
 
-发布成功后再标记已发布，会留下“Broker 已收到消息、数据库尚未标记”的重复发布窗口；先标记再发布则会留下消息丢失窗口。因此通常选择可能重复的发布路径，再由 Inbox 幂等消费。
+1. 在短事务中选择可领取记录，使用 `FOR UPDATE SKIP LOCKED` 避免多个 Relay 同时领取同一行。
+2. 原子写入 `lease_owner`、递增的 `lease_epoch` 和 `lease_until`，返回记录及本次 epoch。
+3. 提交事务后发布消息。
+4. Broker 确认后，使用 `outbox_id + lease_owner + lease_epoch` 条件更新 `published_at`；若更新 0 行，说明领取权已变化，不能覆盖新 Relay 的状态。
+5. 发布失败或结果未知时，等待租约过期后重试；同一事件可能重复发布，消费者必须幂等。
+
+以下是 PostgreSQL 领取结构示例，假设表包含 `id`、`created_at`、`published_at`、`lease_owner`、`lease_epoch`、`lease_until` 字段：
+
+~~~sql
+BEGIN;
+
+WITH candidates AS (
+    SELECT id
+    FROM outbox
+    WHERE published_at IS NULL
+      AND (lease_until IS NULL OR lease_until <= now())
+    ORDER BY created_at, id
+    LIMIT 100
+    FOR UPDATE SKIP LOCKED
+)
+UPDATE outbox AS o
+SET lease_owner = $1,
+    lease_epoch = o.lease_epoch + 1,
+    lease_until = now() + interval '30 seconds'
+FROM candidates AS c
+WHERE o.id = c.id
+RETURNING o.id, o.aggregate_id, o.aggregate_version,
+          o.event_type, o.payload, o.lease_epoch;
+
+COMMIT;
+~~~
+
+发布完成后再执行条件确认：
+
+~~~sql
+UPDATE outbox
+SET published_at = now(),
+    lease_owner = NULL,
+    lease_until = NULL
+WHERE id = $1
+  AND published_at IS NULL
+  AND lease_owner = $2
+  AND lease_epoch = $3;
+~~~
+
+必须检查受影响行数。若发布请求超时，Broker 可能已经接收消息；不能因此把事件标记为未发布后假设重试不会重复。若租约在 Broker 调用期间过期，新 Relay 可能再次发布同一事件；epoch 条件只能保护 Outbox 行状态，不能撤销已发出的 Broker 请求。消息 ID 应稳定，消费者仍需 Inbox 幂等。
+
+以上 SQL 是结构示例，生产 Schema 应为 `lease_epoch` 设置非空初始值，并为待发布扫描建立合适索引；批量大小、租约时长和重试策略需按发布延迟与 Broker SLA 调整。
 
 ### 21.2 同一业务实体的事件顺序
 
 如果同一 aggregate 的事件必须有序：
-- 在 Outbox 记录中保存 aggregate_id 和单调 aggregate_version / sequence。
-- Relay 需要避免同一 aggregate 的较新事件越过尚未成功发布的旧事件。
+- 在 Outbox 记录中保存 aggregate_id 和单调 aggregate_version / sequence，并对 `(aggregate_id, aggregate_version)` 建立唯一约束，防止同一实体版本重复。
+- Relay 领取版本 N 时，必须确认该 aggregate 不存在更早的未发布事件；不能仅依赖 `ORDER BY created_at`，也不能让 `SKIP LOCKED` 跳过被其他 Relay 锁定的旧版本后领取新版本。
+- 一个可行策略是让“存在更早未发布事件”的检查包含已被租用但尚未确认发布的记录。这样旧版本被其他 Relay 领取时，新版本仍不可领取；旧版本确认发布后，新版本才变为候选。
 - Broker 侧使用 aggregate_id 作为分区键，使同一实体进入同一分区。
 - 消费端仍要校验版本，避免重试、并行处理或重放造成状态倒退。
+
+PostgreSQL 候选条件的核心形态如下（省略与 21.1 相同的租约更新和返回字段）：
+
+~~~sql
+SELECT o.id
+FROM outbox AS o
+WHERE o.published_at IS NULL
+  AND (o.lease_until IS NULL OR o.lease_until <= now())
+  AND NOT EXISTS (
+      SELECT 1
+      FROM outbox AS older
+      WHERE older.aggregate_id = o.aggregate_id
+        AND older.aggregate_version < o.aggregate_version
+        AND older.published_at IS NULL
+  )
+ORDER BY o.created_at, o.id
+LIMIT 100
+FOR UPDATE OF o SKIP LOCKED;
+~~~
+
+注意：`NOT EXISTS` 必须把“已领取但尚未发布”的旧事件也视为未完成，不能只检查 lease 是否为空。多个 Relay 并发执行时，旧事件行锁与未发布条件共同阻止后续版本越过它。该模式会让同一 aggregate 的发布串行化，不同 aggregate 仍可并行；需要在目标 PostgreSQL 版本和实际隔离级别下验证查询计划、锁行为与吞吐。若采用 CDC，则应依赖所选 CDC / Broker 方案明确提供的分区顺序语义，而不是套用轮询 SQL。
 
 全局严格顺序会显著限制并行度；优先定义实体级顺序，不要为了“有序”把所有事件压进单一分区。
 
@@ -506,7 +575,7 @@ WHERE (
         (status = 'running' AND lease_until <= now())
       )
   AND (deadline_at IS NULL OR deadline_at > now())
-ORDER BY next_run_at, created_at
+ORDER BY CASE WHEN status = 'pending' THEN next_run_at ELSE lease_until END, created_at, task_id
 LIMIT 1
 FOR UPDATE SKIP LOCKED;
 
@@ -530,7 +599,7 @@ RETURNING task_id, lease_epoch;
 COMMIT;
 ~~~
 
-示例将 pending 任务领取与 lease 已过期的 running 任务接管放在同一候选集合中；生产实现还应根据数据库索引和公平性需求优化扫描条件。SELECT 的行锁与后续 UPDATE 位于同一事务，UPDATE 使用相同的可领取条件作为防御性校验，并通过 RETURNING 返回数据库实际分配的 epoch。示例假设 lease_epoch 为 NOT NULL 且有初始值（例如 0），并省略了错误处理、空结果和事务重试。Worker 不得自行猜测或本地递增 epoch。
+示例将 pending 任务领取与 lease 已过期的 running 任务接管放在同一候选集合中；排序使用状态对应的到期时间，避免 running 任务因 next_run_at 为 NULL 而在 PostgreSQL 升序排序中长期落后。生产实现还应根据索引和公平性需求优化扫描条件；若两类任务流量差异很大，可拆成两个有独立索引和配额的领取队列。SELECT 的行锁与后续 UPDATE 位于同一事务，UPDATE 使用相同的可领取条件作为防御性校验，并通过 RETURNING 返回数据库实际分配的 epoch。示例假设 lease_epoch 为 NOT NULL 且有初始值（例如 0），running 任务的 lease_until 非空，并省略错误处理、空结果和事务重试。Worker 不得自行猜测或本地递增 epoch。
 
 ### 24.3 续租、完成与失败必须校验所有权
 
