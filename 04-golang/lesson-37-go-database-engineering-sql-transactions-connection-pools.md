@@ -61,6 +61,8 @@ sql.DB 通常在进程生命周期内复用。不要为每个 HTTP 请求创建�
 - 检查 MaxOpenConns 是否与数据库容量匹配。
 - 不要仅通过无限增大连接数掩盖问题。
 
+**连接池自我等待/死锁风险：** `SetMaxOpenConns` 会把连接获取变成有界资源等待。典型错误是连接池上限为 1，事务 `tx` 已占用唯一连接，事务代码却调用 `db.QueryContext` 而不是 `tx.QueryContext`；该 DB 操作只能等待连接归还，而事务又在等待该 DB 操作完成，形成永久等待直到 Context 超时。事务内所有属于该事务的 SQL 必须走同一个 `tx`；跨 Repository 共享事务时，应显式传递事务执行器，而不是让 Repository 私自回到 `*sql.DB`。
+
 ## 三、查询与资源生命周期
 
 ### 3.1 参数化查询
@@ -168,6 +170,17 @@ defer Rollback 用于覆盖提前返回路径；事务已经成功 Commit 后，
 
 不要仅凭隔离级别名称推断数据库所有行为，应结合目标数据库文档、执行计划和并发测试。
 
+**以 PostgreSQL 为例（不要泛化为所有数据库）：**
+
+| 隔离级别 | PostgreSQL 的关键语义 | 工程含义 |
+|---|---|---|
+| Read Uncommitted | 实际按 Read Committed 执行 | 不提供独立的脏读级别 |
+| Read Committed | 每条语句开始时取得新的快照 | 同一事务两次 SELECT 可能看到其他事务新提交的数据 |
+| Repeatable Read | 事务级快照；实现为 Snapshot Isolation，并阻止 PostgreSQL 所定义的幻读 | 仍可能出现 write skew 等 Serialization Anomaly，不能等同 Serializable |
+| Serializable | 在 Repeatable Read 基础上检测可能破坏可串行化的读写依赖 | 事务可能以 SQLSTATE `40001` 失败，应用必须准备重跑整个事务 |
+
+PostgreSQL 的 Repeatable Read 并不等于严格可串行化；例如两个事务分别读取共同约束涉及的不同记录，再更新各自记录，可能同时提交并破坏跨行不变量（write skew）。若业务不变量必须在并发下保持，应评估 Serializable，或使用明确的锁/约束/条件更新设计。即使使用 Serializable，也必须处理序列化失败并重试完整事务。`sql.LevelRepeatableRead`、`sql.LevelSerializable` 等请求最终是否受支持以及具体行为，仍取决于数据库和驱动；不要假设 `database/sql` 会跨数据库统一实现隔离语义。
+
 ### 4.4 乐观锁与条件更新
 
 使用版本号进行并发控制时，可执行条件更新：
@@ -192,6 +205,8 @@ SELECT ... FOR UPDATE 等悲观锁机制可用于需要串行化访问特定记�
 - 索引是否命中会影响锁范围和执行成本。
 - 不要在持锁期间调用外部服务。
 - 死锁发生后通常需要回滚事务；重试应针对完整事务并设置次数上限、退避和 deadline。
+
+PostgreSQL 常见可重试 SQLSTATE 包括 `40001`（`serialization_failure`）和 `40P01`（`deadlock_detected`）。应通过驱动提供的结构化错误字段识别 SQLSTATE，而不是匹配错误消息文本。是否重试仍需结合业务语义；不要把所有 `40` 类错误、唯一键冲突或网络错误一概纳入自动重试。
 
 ### 4.6 Commit 超时与结果不确定
 
@@ -273,6 +288,8 @@ Keyset Pagination：
 
 数据库语句超时、驱动超时和请求 Context 应协调设置，避免底层操作长期运行而上游已经超时。
 
+Context 取消是取消请求，不是所有驱动都能即时中断服务器端 SQL。`database/sql` 会调用驱动支持的 Context 接口；若驱动未实现相应取消能力，调用可能要等底层操作结束才返回。必须核对所用驱动版本与取消实现，并在目标数据库上做超时/断网集成测试。Context 超时也不能证明写操作没有在数据库端生效，尤其不能据此直接重放非幂等操作。
+
 ### 6.2 重试规则
 
 可考虑重试：
@@ -286,6 +303,8 @@ Keyset Pagination：
 - 已经执行部分外部副作用的事务流程。
 
 重试策略必须有最大次数、指数退避、随机抖动和总时间预算。事务失败时通常重试整个事务，而不是只重放中间一条 SQL。
+
+**事务重试函数必须可安全重放：** 每次尝试都重新 BeginTx，并在失败时结束旧 Tx；不能复用已失败事务。事务回调中不得直接发送邮件、调用 RPC、发布消息或执行其他不可回滚副作用。需要跨数据库与外部系统协调时，将意图写入同一事务的 Outbox，再由事务外的 Relay 发布。重试还必须受请求 Context/deadline 约束，避免请求已取消后继续创建新事务。
 
 ## 七、Repository 与数据访问层设计
 
@@ -393,27 +412,31 @@ Rows 持有查询结果和底层连接资源。未关闭可能导致连接无法
 
 外部调用延迟不可控，会延长事务和锁持有时间，并占用连接；同时数据库回滚无法撤销外部副作用。应拆分流程，使用 Outbox/Saga 等模式处理跨系统一致性需求。
 
-### Q5：如何处理死锁？
+### Q5：事务里混用 DB 和 Tx 有什么风险？
+
+`sql.Tx` 已占用一条专用连接；若事务内通过 `db.*` 再取连接，可能读写到事务外连接，破坏原子性。在连接池上限较小时，还可能因等待另一条连接而自我死锁。事务内 SQL 应统一使用 `tx.*`。
+
+### Q6：如何处理死锁？
 
 先通过数据库诊断确认死锁语句和锁关系；缩短事务、统一锁顺序、优化索引和并发访问模式。对可重放事务进行有限退避重试，不能只重试单条语句。
 
-### Q6：客户端 Commit 超时是否代表事务失败？
+### Q7：客户端 Commit 超时是否代表事务失败？
 
 不代表。数据库可能已提交但响应丢失。应使用业务幂等键、状态查询和对账机制处理不确定结果。
 
-### Q7：Offset 分页和 Keyset 分页如何选择？
+### Q8：Offset 分页和 Keyset 分页如何选择？
 
 浅分页和低变更场景可用 Offset；深分页或大表连续遍历更适合 Keyset。Keyset 需要稳定排序键和唯一 tie-breaker。
 
-### Q8：如何排查连接池耗尽？
+### Q9：如何排查连接池耗尽？
 
 查看 DB.Stats 中 InUse、Idle、WaitCount、WaitDuration，检查 Rows/Tx 是否释放、慢 SQL、事务时间、MaxOpenConns，以及数据库端活跃连接和锁等待。
 
-### Q9：如何测试 SQL 和事务？
+### Q10：如何测试 SQL 和事务？
 
 使用真实目标数据库进行集成测试，验证约束、隔离、锁和驱动行为。Mock 适合验证业务调用路径，不能替代数据库集成测试。
 
-### Q10：如何安全发布数据库 Schema 变更？
+### Q11：如何安全发布数据库 Schema 变更？
 
 采用 Expand-and-Contract：先扩展兼容结构，再发布兼容代码，分批回填和切换，最后确认旧代码退出后收缩结构。
 
@@ -443,5 +466,8 @@ Rows 持有查询结果和底层连接资源。未关闭可能导致连接无法
 - Go Querying：https://go.dev/doc/database/querying
 - Go Executing Transactions：https://go.dev/doc/database/execute-transactions
 - Go Managing Connections：https://go.dev/doc/database/manage-connections
+- PostgreSQL 事务隔离：https://www.postgresql.org/docs/current/transaction-iso.html
+- PostgreSQL 序列化失败处理：https://www.postgresql.org/docs/current/mvcc-serialization-failure-handling.html
+- PostgreSQL 错误码：https://www.postgresql.org/docs/current/errcodes-appendix.html
 - PostgreSQL 文档：https://www.postgresql.org/docs/
 - MySQL 文档：https://dev.mysql.com/doc/
