@@ -493,12 +493,15 @@ BEGIN;
 
 SELECT task_id
 FROM tasks
-WHERE status = 'pending'
-  AND next_run_at <= now()
+WHERE (
+        (status = 'pending' AND next_run_at <= now())
+        OR
+        (status = 'running' AND lease_until <= now())
+      )
   AND (deadline_at IS NULL OR deadline_at > now())
 ORDER BY next_run_at, created_at
-FOR UPDATE SKIP LOCKED
-LIMIT 1;
+LIMIT 1
+FOR UPDATE SKIP LOCKED;
 
 UPDATE tasks
 SET status = 'running',
@@ -509,12 +512,18 @@ SET status = 'running',
     attempt = attempt + 1,
     updated_at = now()
 WHERE task_id = $2
-  AND status = 'pending';
+  AND (deadline_at IS NULL OR deadline_at > now())
+  AND (
+        (status = 'pending' AND next_run_at <= now())
+        OR
+        (status = 'running' AND lease_until <= now())
+      )
+RETURNING task_id, lease_epoch;
 
 COMMIT;
 ~~~
 
-若还要接管已过期的 running 任务，应把它纳入明确的候选条件，并在同一事务内锁定、更新；不能由一个不带 owner/epoch 条件的后台 UPDATE 随意回收。领取成功后返回数据库实际写入的 epoch，Worker 不得自行猜测或本地递增。
+示例将 pending 任务领取与 lease 已过期的 running 任务接管放在同一候选集合中；生产实现还应根据数据库索引和公平性需求优化扫描条件。SELECT 的行锁与后续 UPDATE 位于同一事务，UPDATE 使用相同的可领取条件作为防御性校验，并通过 RETURNING 返回数据库实际分配的 epoch。示例假设 lease_epoch 为 NOT NULL 且有初始值（例如 0），并省略了错误处理、空结果和事务重试。Worker 不得自行猜测或本地递增 epoch。
 
 ### 24.3 续租、完成与失败必须校验所有权
 
