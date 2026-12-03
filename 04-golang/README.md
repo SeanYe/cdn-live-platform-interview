@@ -78,6 +78,10 @@
 5. 如何从 pprof 判断 CPU、内存和锁竞争瓶颈？
 
 
+## 面试口述训练
+
+- [Go 资深后端面试口述训练](interview-oral-practice.md)：将课程知识整理为 1～2 分钟口述答案，覆盖机制、关键时序、故障边界、工程验证与高频追问；按题自评表达质量。
+
 ## 课程
 
 - [第二十九课：Go Runtime 深入——GMP 调度、GC、内存管理与高并发实战](lesson-29-go-runtime-gmp-gc-memory-concurrency.md)：掌握 G/M/P 调度、Work Stealing、抢占、goroutine 生命周期、Netpoller/epoll、TCP 连接状态、FD/Socket、百万连接内存估算、mcache/mcentral/mheap、Tiny/Small/Large 分配、逃逸分析、三色标记与写屏障、GOGC/GOMEMLIMIT、sync.Pool、Mutex/RWMutex、Atomic/CAS、ABA、False Sharing，以及 benchmark、CPU/Heap/Allocs/Mutex/Block/Goroutine pprof、Execution Trace 和 runtime/metrics。服务级 RED/USE、Histogram、标签基数、告警与 SLO 体系统一由第三十六课负责。
