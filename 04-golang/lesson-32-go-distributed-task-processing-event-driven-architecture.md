@@ -480,7 +480,14 @@ Kafka 客户端的 generation/member 校验可以阻止过期消费组成员提�
 | running | 当前 owner/epoch 可重试失败 | pending | 设置 next_run_at，清空租约字段 |
 | running | 当前 owner/epoch 不可重试失败 | failed | 记录错误并清空租约字段 |
 | running | 租约过期并被新 Worker 接管 | running | 新 owner，epoch 递增；旧 Worker 失去任务表写权限 |
-| pending / running | 合法取消请求 | cancelled | 条件更新；已发出的外部副作用仍需单独处理 |
+| pending | 取消请求先于领取成功 | cancelled | 条件更新；尚未派发执行步骤 |
+| running | 收到取消请求 | cancel_requested | 停止派发新步骤；不能假设在途副作用已撤销 |
+| cancel_requested | 确认没有未决副作用，或所有在途操作均确认未执行 | cancelled | 只有结果已确认才能进入终态 |
+| cancel_requested | 外部操作结果未知 | reconciling | 查询幂等键/操作状态并对账，不得直接标记 cancelled |
+| reconciling | 确认副作用已完成且符合任务成功语义 | succeeded | 按业务定义收敛 |
+| reconciling | 确认副作用未发生，且无需补偿 | cancelled | 结果确认后终结 |
+| reconciling | 副作用已发生但取消策略要求撤销 | compensating | 执行可重试、可对账的补偿流程 |
+| compensating | 补偿已确认完成 | cancelled | 记录补偿结果；补偿失败需保持可恢复状态 |
 
 非法转换应更新 0 行或返回明确冲突，不能静默覆盖。例如 succeeded 不应由普通领取逻辑重新变为 running；若业务需要重新执行，应创建新任务或定义显式 requeue 操作及审计记录。
 
@@ -556,12 +563,31 @@ WHERE task_id = $1
 - 外部系统支持 fencing：先在资源端建立新 epoch 屏障，再执行写入；资源端原子拒绝旧 epoch。
 - 外部系统不支持幂等或 fencing：通过持久化步骤状态、结果查询、对账和补偿降低不确定性；不能承诺 exactly-once。
 
-### 24.5 任务状态机的并发测试
+### 24.5 取消请求与外部副作用的竞态
+
+取消是一个业务请求，不是对远端执行的强制撤回。Context.Cancel 只能通知本地协作方；已经发出的 HTTP 请求、消息发布或对象存储写入可能继续执行，也可能已经成功但响应丢失。
+
+建议把“请求取消”和“取消完成”分开建模：
+
+1. **取消先于领取 / 派发**：通过数据库条件更新将 pending 直接转为 cancelled。Worker 领取或派发步骤时必须检查状态，CAS 失败就不得启动该步骤。
+2. **任务正在执行**：将 running 转为 cancel_requested。该转换阻止调度器派发新的步骤；Worker 收到信号后停止可安全停止的本地工作，但不能据此认定在途副作用已撤销。
+3. **外部操作尚未发送**：为每个不可逆步骤持久化 operation_id，并先用条件更新把步骤从 prepared 转为 dispatching。取消若先赢得状态竞争，步骤不得发送；若 dispatching 先提交，取消流程必须把它视为可能已经发出。
+4. **外部操作结果明确**：通过下游幂等键、操作状态查询或回执确认是否生效。确认未执行且没有其他未决步骤后，才能转为 cancelled；确认已执行则按业务语义转为 succeeded，或进入 compensating。
+5. **外部操作结果未知**：转为 reconciling，使用相同 operation_id 查询或安全重试。没有幂等查询能力时，保持待核对状态并执行人工/自动对账，不能把超时或本地取消当作未发生。
+6. **补偿不是回滚**：补偿动作本身也可能超时或重复，必须有独立 operation_id、幂等保护和可恢复状态；只有补偿结果确认后才能结束取消流程。
+
+任务状态与步骤执行状态最好分开持久化。数据库 CAS 可以裁决“是否允许开始派发”，但数据库事务无法与外部 HTTP/API 副作用形成原子提交；因此 dispatching 之后的崩溃窗口仍必须通过幂等查询、对账或补偿解决。不要承诺跨数据库和第三方系统的 exactly-once。
+
+### 24.6 任务状态机的并发测试
 
 至少覆盖：
 - 两个 Worker 同时领取同一 pending 任务，只能有一个取得当前 epoch。
 - 旧 Worker 续租、完成或失败回执发生在新 Worker 接管之后，条件更新必须失败。
-- 取消与领取并发时，只允许一个合法状态转换成功。
+- pending 取消与领取并发时，只允许一个条件转换成功；若领取已成功，取消应进入 cancel_requested，而不是直接终结。
+- cancel_requested 与步骤 dispatching 并发时，必须由数据库条件更新裁决是否允许派发；dispatching 已提交的步骤按“可能已发送”处理。
+- 外部请求已发出后本地 Context 被取消，不得直接把任务标记为 cancelled。
+- 外部副作用结果未知时进入 reconciling；确认未执行、确认已执行和需要补偿三种结果均有明确收敛路径。
+- 补偿请求超时或重复执行时，仍能通过独立 operation_id 幂等恢复。
 - 租约到期回收与续租并发时，数据库串行化结果必须符合定义的边界。
 - 外部副作用成功但任务状态提交失败时，重试必须通过幂等键或查询对账收敛。
 - 新 epoch 的资源端 fencing 屏障建立前后，旧 epoch 写入分别按资源端实际线性化顺序处理。
