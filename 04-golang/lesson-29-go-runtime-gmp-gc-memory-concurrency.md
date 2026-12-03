@@ -982,13 +982,13 @@ go build -gcflags="-m=2" ./...
 
 mcache 是 P 相关的本地分配缓存路径；mcentral 按规格管理 Span；mheap 管理更上层的堆 Span 和堆内存。它们共同组成 Go runtime 的多级内存管理结构。
 
-**Q18：为什么并发 GC 需要写屏障？**
+**Q18：并发标记期间，写屏障具体在保护什么不变式？**
 
-因为标记期间业务 Goroutine 仍可能修改对象引用。写屏障帮助维护标记不变式，避免并发修改导致仍可达对象漏标。
+并发标记时，Mutator 仍会修改对象引用；若不约束这些写入，可能出现 GC 已扫描的对象重新指向尚未标记的对象，导致可达对象漏标。写屏障通过记录或标记相关引用，维护并发标记所需的不变式。它有运行时成本，但不能为了减少写屏障开销而牺牲可达性正确性。
 
-**Q19：GOGC=200 是否意味着内存一定翻倍？**
+**Q19：当 GOMEMLIMIT 低于 GOGC 推导出的堆增长目标时，会发生什么？**
 
-不是。GOGC 调整堆增长目标相关的触发策略，实际内存还受存活堆、分配速率、GOMEMLIMIT 和业务对象生命周期影响。
+GOMEMLIMIT 是软目标，Runtime 可以更频繁地触发 GC，以尽量把受管理内存控制在目标附近；它不会保证 RSS 或进程总内存绝不越界。如果目标低于存活堆及必要运行时开销，GC 可能持续高频运行、消耗大量 CPU，却仍无法满足目标。因此应按容器预算为 Go Runtime 留出余量，而不是把 GOMEMLIMIT 设置成容器内存上限。
 
 **Q20：sync.Pool 能否作为长期缓存？**
 
@@ -1273,9 +1273,9 @@ func startDebugServer() error {
 
 ### 18.10 本节面试追问
 
-**Q21：CPU profile 和 trace 有什么区别？**
+**Q21：哪些问题应优先用 execution trace，而不是 CPU profile？**
 
-CPU profile 聚合 CPU 采样，适合定位计算热点；trace 记录一段时间内的调度和运行时事件，适合分析 goroutine 等待、P/M 调度、syscall、网络等待和 GC 时间线。
+CPU profile 主要回答 CPU 时间消耗在哪里；如果问题是 Goroutine 长时间 Runnable 却未获调度、阻塞等待、syscall、网络轮询或 GC 事件之间的时序关系，应优先用 execution trace 还原状态转换。Trace 数据量和采集开销更高，应限定采集窗口并结合问题时间段分析。
 
 **Q22：alloc_space 很高但 inuse_space 不高，说明什么？**
 
@@ -1293,9 +1293,9 @@ CPU profile 聚合 CPU 采样，适合定位计算热点；trace 记录一段时
 
 不应将未鉴权 pprof 端点直接暴露公网。应限制到管理网络或本机，通过认证、白名单和临时访问控制保护，并控制采集窗口与开销。
 
-**Q26：性能优化后如何证明有效？**
+**Q26：为什么微基准（microbenchmark）的收益不一定能转化为线上收益？**
 
-在相同环境和负载模型下重复测试，对比吞吐、P50/P95/P99、错误率、CPU、内存、分配量和 GC 成本；随后灰度观察线上指标，并保留回滚方案。
+微基准隔离了局部代码路径，可能忽略真实请求分布、锁竞争、调度、GC、网络和下游等待；还可能受编译器优化、数据规模及 CPU 频率影响。应先用稳定基准和 benchstat 验证局部变化，再用代表性负载做端到端压测与灰度观测，确认吞吐、尾延迟和资源成本同时改善。
 
 ### 18.11 本节复习清单
 
@@ -1433,9 +1433,9 @@ ReadMemStats 提供常用内存与 GC 统计结构；runtime/metrics 提供按�
 
 先看队列、连接池和下游等待，再观察 Runnable/Waiting Goroutine、Block/Mutex profile 与 trace。Waiting 数量本身不能证明泄漏，必须结合堆栈、生命周期和请求状态判断。
 
-**Q29：Heap 稳定但 RSS 增长，是否说明 Go GC 失效？**
+**Q29：当 RSS 与 Go Heap 指标逐渐背离时，如何分层定位？**
 
-不能。RSS 还包括线程栈、mmap、cgo/native 内存、内核和其他进程映射等；应结合 Heap profile、进程映射、容器指标和系统级工具定位。
+先对齐时间窗口，比较 HeapAlloc、HeapSys、HeapReleased、Goroutine/OS thread 数量与 RSS；再检查进程映射和容器内存分类，区分 Go 堆、线程栈、mmap、cgo/native 分配及内核 Socket 缓冲区。Heap profile 只解释 Go 堆对象，不能单独解释进程 RSS。
 
 ### 19.8 本节复习清单
 
