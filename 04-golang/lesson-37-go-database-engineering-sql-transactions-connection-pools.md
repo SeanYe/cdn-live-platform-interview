@@ -451,7 +451,9 @@ Rows 持有查询结果和底层连接资源。未关闭可能导致连接无法
 - [ ] 能正确使用 QueryContext、ExecContext、QueryRowContext。
 - [ ] 能解释 Rows.Close、Rows.Err 和 NULL 映射。
 - [ ] 能设计短事务并处理回滚路径。
-- [ ] 能解释隔离级别、乐观锁、悲观锁和死锁。
+- [ ] 能解释隔离级别、乐观锁、悲观锁和死锁，并说明 PostgreSQL Repeatable Read 与 Serializable 的差异。
+- [ ] 能识别事务内混用 DB/Tx 导致的连接池等待和事务原子性破坏。
+- [ ] 能设计可安全重放的完整事务重试，并说明数据库驱动的 Context 取消边界。
 - [ ] 能处理 Commit 结果不确定和幂等恢复。
 - [ ] 能通过执行计划分析索引和慢 SQL。
 - [ ] 能比较 Offset 与 Keyset 分页。
