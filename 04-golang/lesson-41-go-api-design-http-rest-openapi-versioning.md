@@ -59,7 +59,7 @@ GET 不应产生业务副作用。不要把删除、发布等写操作设计成 
 | 202 | 已接受异步处理，尚未完成 |
 | 204 | 成功且无响应体 |
 | 400 | 请求格式或参数错误 |
-| 401 | 缺少或无效身份认证；适用时应发送 WWW-Authenticate 挑战 |
+| 401 | 缺少或无效身份认证；作为源站认证挑战时必须携带适用的 `WWW-Authenticate` |
 | 403 | 已识别身份但无权执行 |
 | 404 | 资源不存在，或按安全策略隐藏其存在 |
 | 409 | 当前资源状态冲突 |
@@ -84,7 +84,7 @@ GET 不应产生业务副作用。不要把删除、发布等写操作设计成 
 
 原则：
 - `code` 是机器可读的稳定标识，不要让客户端解析 message。
-- 返回 401 时按认证方案发送适当的 `WWW-Authenticate`；不要把 401 和 403 混为一谈。
+- 源站返回 401 作为认证挑战时必须发送适用的 `WWW-Authenticate`；不要把 401 和 403 混为一谈。
 - message 面向人类，可本地化或调整措辞。
 - details 只返回允许暴露的字段，不能泄漏 SQL、堆栈、内部主机名或密钥。
 - 统一错误格式，但保留适当的 HTTP 状态码。
@@ -263,8 +263,8 @@ func (h *ConfigHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 生产实现还应处理：
 - 只允许预期的 HTTP 方法；不支持的方法返回 405，并设置 Allow。
-- 校验 Content-Type（包括合法的媒体类型参数），不能只依赖 JSON Decoder 是否能解析。
-- 请求体大小、读取超时和并发限制。
+- 校验 Content-Type：使用媒体类型解析逻辑（如 `mime.ParseMediaType`）处理合法参数，并明确是否接受 `application/*+json`；缺失或不支持的媒体类型按契约返回 415，不能只依赖 JSON Decoder 是否能解析。
+- 请求体大小、读取超时和并发限制。`http.MaxBytesReader` 超限会使 Decode 返回 `*http.MaxBytesError`，应识别并映射为 413；不能把所有 Decode 错误都归为 400。语法错误、类型不匹配和尾随多余 JSON 值则按请求格式错误处理。
 - JSON 必须恰好包含一个顶层值；第一次 Decode 成功后还要再次 Decode，并要求得到 io.EOF，拒绝第二个 JSON 值或尾随垃圾内容。
 - 统一响应头、request ID 和 trace context。
 - 认证、授权、审计与脱敏。
@@ -424,7 +424,7 @@ PUT 通常表示完整替换目标资源，PATCH 表示按补丁语义局部修�
 
 ## 20. 参考资料
 
-- [RFC 9110: HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110)
+- [RFC 9110: HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110)（方法语义、状态码、If-Match/ETag）
 - [RFC 9111: HTTP Caching](https://www.rfc-editor.org/rfc/rfc9111)
 - [OpenAPI Specification](https://spec.openapis.org/oas/latest.html)
 - [Google API Design Guide](https://cloud.google.com/apis/design)
