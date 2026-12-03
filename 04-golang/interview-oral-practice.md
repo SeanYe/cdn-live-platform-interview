@@ -2276,7 +2276,6 @@ Epoch 区分不同租约持有者的新旧关系，主要拒绝过期 Worker；�
 
 ## 下一组训练顺序
 
-- 第 39 课：分布式系统——一致性、分布式锁、租约、Fencing Token 与故障恢复。
 - 第 40 课：软件架构——分层、DDD、Clean Architecture 与依赖边界。
 - 第 41 课：API 设计——HTTP 语义、REST、OpenAPI 与兼容性演进。
 - 第 42 课：Go 高级语言机制与工具链——泛型、反射、unsafe、Modules、构建可复现性。
