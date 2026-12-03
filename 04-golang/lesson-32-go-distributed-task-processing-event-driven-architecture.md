@@ -464,3 +464,96 @@ Kafka 客户端的 generation/member 校验可以阻止过期消费组成员提�
 - **数据库 Commit 超时**：先按幂等键查询结果，再决定是否重试。
 - **Rebalance**：停止派发，维护分区连续完成水位；旧 Worker 的外部写入另设保护。
 - **外部 API 超时**：先查询幂等键或操作状态；没有查询能力时，使用持久化状态机、补偿或人工对账，不能把超时当成“副作用未发生”。
+
+
+## 24. 任务状态机与数据库条件更新
+
+任务状态不能只靠 Worker 的内存判断。多个 Worker、重试调度器、取消请求和超时回收器可能同时尝试改变同一任务，所有权和状态转换必须由数据库条件更新原子裁决。
+
+### 24.1 明确允许的状态转换
+
+| 当前状态 | 触发条件 | 目标状态 | 约束 |
+|---|---|---|---|
+| pending | 到达 next_run_at 且成功领取 | running | 原子分配 owner、lease_until，并递增 epoch |
+| running | 当前 owner/epoch 续租成功 | running | 只延长当前租约，不改变 epoch |
+| running | 当前 owner/epoch 执行成功 | succeeded | 必须匹配状态、owner、epoch |
+| running | 当前 owner/epoch 可重试失败 | pending | 设置 next_run_at，清空租约字段 |
+| running | 当前 owner/epoch 不可重试失败 | failed | 记录错误并清空租约字段 |
+| running | 租约过期并被新 Worker 接管 | running | 新 owner，epoch 递增；旧 Worker 失去任务表写权限 |
+| pending / running | 合法取消请求 | cancelled | 条件更新；已发出的外部副作用仍需单独处理 |
+
+非法转换应更新 0 行或返回明确冲突，不能静默覆盖。例如 succeeded 不应由普通领取逻辑重新变为 running；若业务需要重新执行，应创建新任务或定义显式 requeue 操作及审计记录。
+
+### 24.2 领取必须是原子操作
+
+“先 SELECT 找任务，再 UPDATE 标记 running”存在竞争窗口：两个 Worker 可能读到同一条 pending 任务。应使用数据库事务、行锁或单条条件更新实现原子领取。以 PostgreSQL 为例，可采用 FOR UPDATE SKIP LOCKED 的领取模式；以下为说明结构的伪代码，具体字段、索引和事务边界需要按实际 Schema 调整：
+
+~~~sql
+BEGIN;
+
+SELECT task_id
+FROM tasks
+WHERE status = 'pending'
+  AND next_run_at <= now()
+  AND (deadline_at IS NULL OR deadline_at > now())
+ORDER BY next_run_at, created_at
+FOR UPDATE SKIP LOCKED
+LIMIT 1;
+
+UPDATE tasks
+SET status = 'running',
+    lease_owner = $1,
+    lease_until = now() + interval '30 seconds',
+    heartbeat_at = now(),
+    lease_epoch = lease_epoch + 1,
+    attempt = attempt + 1,
+    updated_at = now()
+WHERE task_id = $2
+  AND status = 'pending';
+
+COMMIT;
+~~~
+
+若还要接管已过期的 running 任务，应把它纳入明确的候选条件，并在同一事务内锁定、更新；不能由一个不带 owner/epoch 条件的后台 UPDATE 随意回收。领取成功后返回数据库实际写入的 epoch，Worker 不得自行猜测或本地递增。
+
+### 24.3 续租、完成与失败必须校验所有权
+
+续租示例：
+
+~~~sql
+UPDATE tasks
+SET lease_until = now() + interval '30 seconds',
+    heartbeat_at = now(),
+    updated_at = now()
+WHERE task_id = $1
+  AND status = 'running'
+  AND lease_owner = $2
+  AND lease_epoch = $3
+  AND lease_until > now();
+~~~
+
+完成、失败和取消也应使用同样的状态与 owner/epoch 条件。检查 RowsAffected：
+- 1 行：本次状态转换成功。
+- 0 行：任务已被接管、取消、完成或租约已失效；当前 Worker 不再拥有更新权，应停止后续工作并进入结果核对路径。
+
+租约判断使用数据库时间可避免 Worker 主机时钟偏差直接决定是否过期；但数据库时间、事务等待和锁竞争仍需纳入时序设计。续租应留出足够余量，不能等到本地认为已经过期才尝试续租。
+
+### 24.4 不要把任务表 CAS 误认为外部副作用 fencing
+
+任务表的 WHERE owner = ? AND epoch = ? 只保护任务表中的状态更新。如果 Worker 在更新任务表之前已经调用第三方 API、写对象存储或发送通知，条件更新失败不能撤销该副作用。
+
+- 数据库内副作用：尽量与任务状态转换放在同一数据库事务中。
+- 外部系统支持幂等键：使用稳定 operation_id，并对重试返回同一业务结果。
+- 外部系统支持 fencing：先在资源端建立新 epoch 屏障，再执行写入；资源端原子拒绝旧 epoch。
+- 外部系统不支持幂等或 fencing：通过持久化步骤状态、结果查询、对账和补偿降低不确定性；不能承诺 exactly-once。
+
+### 24.5 任务状态机的并发测试
+
+至少覆盖：
+- 两个 Worker 同时领取同一 pending 任务，只能有一个取得当前 epoch。
+- 旧 Worker 续租、完成或失败回执发生在新 Worker 接管之后，条件更新必须失败。
+- 取消与领取并发时，只允许一个合法状态转换成功。
+- 租约到期回收与续租并发时，数据库串行化结果必须符合定义的边界。
+- 外部副作用成功但任务状态提交失败时，重试必须通过幂等键或查询对账收敛。
+- 新 epoch 的资源端 fencing 屏障建立前后，旧 epoch 写入分别按资源端实际线性化顺序处理。
+
