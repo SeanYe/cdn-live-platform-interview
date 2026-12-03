@@ -332,8 +332,6 @@ Fencing Token 是由协调方发放的单调递增令牌。资源端记录已接
 
 | 时序 | Worker A | 协调存储 / Worker B | 资源端 |
 |---|---|---|---|
-| 时序 | Worker A | 协调存储 / Worker B | 资源端 |
-|---|---|---|---|
 | T1 | A 领取任务，epoch=41 | 记录 owner=A、epoch=41、lease_until=T | 已登记 epoch=41 |
 | T2 | A 长时间暂停 | 租约到期 | 当前 fencing epoch 仍为 41 |
 | T3 | A 仍未恢复 | B 原子接管，epoch 增至 42 | 尚未登记 42，不能假设旧写已被拒绝 |
