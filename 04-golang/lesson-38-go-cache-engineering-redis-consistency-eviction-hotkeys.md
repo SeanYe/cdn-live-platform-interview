@@ -91,7 +91,14 @@
 
 常见做法是先更新数据库，再删除缓存，而不是先删缓存再更新数据库。原因是先删缓存后，另一个读请求可能在数据库更新前读到旧值并重新填入缓存。
 
-但“先更新数据库再删缓存”仍不能消除所有竞态：并发读可能在数据库更新前读到旧值，并在删除动作之后完成旧值回填。因此它是常见策略，不是严格一致性证明。
+但“先更新数据库再删缓存”仍不能消除所有竞态。典型时序如下：
+
+1. 读请求 R 缓存未命中，开始读取数据库旧值 V1。
+2. 写请求 W 将数据库更新为 V2，并删除缓存（此时缓存仍为空）。
+3. R 将此前读到的 V1 写入缓存。
+4. 后续读请求命中 V1，旧值被重新引入。
+
+因此它是常见策略，不是严格一致性证明。若失效事件通过 Outbox 异步投递，还必须处理投递延迟、重复、失败重试和消费乱序；“事务提交成功”不等于缓存已完成失效。业务应定义最大陈旧窗口、失效失败告警与补偿/对账机制。
 
 ### 4.2 延迟双删的边界
 
@@ -199,8 +206,9 @@ Redis 常见 maxmemory 策略包括：
 - volatile-lfu：仅在设置过期时间的 Key 中淘汰。
 - allkeys-random / volatile-random：随机淘汰。
 - volatile-ttl：优先淘汰剩余 TTL 较短的 Key。
+- Redis 8.6 起还提供 allkeys-lrm / volatile-lrm，按最近修改时间淘汰；旧版本不可假设支持。
 
-具体可用策略和算法细节应以部署的 Redis 版本为准。LRU/LFU 通常是近似实现，不应理解为完全精确的全局排序。
+具体可用策略和算法细节应以部署的 Redis 版本为准。LRU/LFU/LRM 通常是近似实现，不应理解为完全精确的全局排序。`noeviction` 达到内存限制时，新增内存的写命令会返回错误；`volatile-*` 策略在没有带 TTL 的候选 Key 时，行为会退化为无法淘汰（类似 `noeviction`）。不要把 maxmemory 当作进程 RSS 的硬上限，复制和 AOF 缓冲等也需要额外内存预算。
 
 ### 6.3 内存估算
 
@@ -255,10 +263,12 @@ Hash Tag 会让相同花括号内容的 Key 落到同一 slot，便于多 Key �
 
 Redis 单条命令具有原子执行语义；多条命令之间可能被其他客户端操作交错。MULTI/EXEC、WATCH 和 Lua 可用于不同类型的原子操作。
 
+**原子执行不等于失败回滚：** Redis Lua 脚本执行期间不会被其他命令插入，但脚本运行时某条命令报错，不会自动撤销此前已成功执行的写入；MULTI/EXEC 中某条命令在 EXEC 阶段发生运行时错误，也不会回滚其他已执行命令。脚本和事务应先完成参数、类型、状态及边界校验，再执行写操作；若需要跨步骤补偿，必须显式设计恢复逻辑。
+
 使用 Lua 时要：
 - 保持脚本短小，避免阻塞 Redis 主线程；脚本执行期间 Redis 不能并行处理其他命令，不能把大批量扫描、全量遍历或随 Key 数量增长的循环放进单个脚本。
 - 传入明确 Key 和参数。
-- 注意 Cluster 下涉及的 Key 必须满足同 slot 等约束；脚本不能假设可以像单机实例一样任意访问整个集群的 Key 空间。
+- 在 Redis Cluster 下，多 Key 脚本/事务涉及的 Key 通常必须位于同一 hash slot；将所有 Key 显式作为 `KEYS` 参数传入，避免脚本运行时动态拼接/访问未声明 Key。通过 Hash Tag 规划同 slot 时，也要评估热点分片风险。
 - 设计可重试和幂等语义。
 - 避免脚本执行时间随数据规模无界增长。
 
@@ -283,6 +293,8 @@ Redis 单条命令具有原子执行语义；多条命令之间可能被其他�
 - 总 deadline 需覆盖缓存访问与后续回源。
 - Context 取消后应尽快停止无意义工作。
 - 不要在请求取消后继续无限重试。
+
+若使用 go-redis，不能只因方法接收 `context.Context` 就假定取消一定会立即中断网络读写；还要核对客户端版本、`ContextTimeoutEnabled` 等配置，以及 Dial/Read/Write Timeout。对客户端超时、服务端是否执行成功、写入结果未知三种情况应分别处理。关键写入需具备幂等键或可查询的操作状态，不能把超时直接等同于 Redis 未执行。
 
 ### 8.3 缓存失败策略
 
@@ -401,7 +413,7 @@ LRU 倾向淘汰较久未访问的数据；LFU 倾向淘汰访问频率较低的
 
 ### Q7：Redis Pipeline 是原子的吗？
 
-不是。Pipeline 主要减少网络往返，不保证命令序列不可被其他客户端交错。需要原子性时应使用合适的事务、Lua 或单条原子命令。
+不是。Pipeline 主要减少网络往返，不保证命令序列不可被其他客户端交错。需要原子性时应使用合适的事务、Lua 或单条原子命令。还要注意，MULTI/EXEC 和 Lua 的原子执行都不意味着运行时错误自动回滚此前成功的写入。
 
 ### Q8：缓存故障时为什么不能全部回源？
 
@@ -415,11 +427,11 @@ LRU 倾向淘汰较久未访问的数据；LFU 倾向淘汰访问频率较低的
 
 综合观察命中率、回源流量、后端负载、请求延迟、缓存成本和数据正确性。高命中率不必然意味着业务收益高。
 
-## 十二、两分钟面试表达
+## 十三、两分钟面试表达
 
 我会先明确缓存不是事实数据源，再根据访问模式选择 Cache-Aside 或其他读写模式。读路径关注穿透、击穿和回源并发；写路径明确数据库与缓存失效顺序，并说明一致性窗口，不能把延迟双删当作强一致保证。Redis 侧按数据访问模式选择结构，设计 TTL、淘汰策略和内存预算，重点治理热点 Key、大 Key 和高基数监控。Go 访问层统一 Context、超时、批量操作和故障降级，缓存不可用时不能无约束地全部回源。最后用命中率、回源量、延迟、淘汰数和后端负载评估收益。对于 CDN 边缘缓存，还要结合失效传播、节点离线和内容正确性设计观测与恢复机制。
 
-## 十三、自测清单
+## 十四、自测清单
 
 - [ ] 能解释本地缓存、分布式缓存和 CDN 缓存的边界。
 - [ ] 能比较 Cache-Aside、Read-Through、Write-Through、Write-Behind。
@@ -434,10 +446,12 @@ LRU 倾向淘汰较久未访问的数据；LFU 倾向淘汰访问频率较低的
 - [ ] 能制定缓存指标、日志和 Trace 关联方案。
 - [ ] 能为 CDN 缓存设计命中、回源、失效传播和节点状态指标。
 
-## 十四、参考资料
+## 十五、参考资料
 
 - Redis 文档：https://redis.io/docs/latest/
 - Redis Key eviction：https://redis.io/docs/latest/develop/reference/eviction/
+- Redis Transactions：https://redis.io/docs/latest/develop/using-commands/transactions/
+- Redis Lua scripting：https://redis.io/docs/latest/develop/interact/programmability/eval-intro/
 - Redis Data Types：https://redis.io/docs/latest/develop/data-types/
 - Redis Transactions：https://redis.io/docs/latest/develop/interact/transactions/
 - Go Redis 客户端生态（go-redis）：https://github.com/redis/go-redis
