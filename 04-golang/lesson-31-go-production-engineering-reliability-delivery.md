@@ -715,11 +715,11 @@ Kubernetes Pod 删除时，控制面更新 EndpointSlice 状态，kubelet 同时
 - **依赖释放顺序错误**：数据库连接先关闭，worker 仍在执行数据库操作。
 - **忽略任务确认语义**：消息已处理但未 ack、或 ack 后副作用未提交，可能造成丢失或重复；必须依赖幂等与可恢复任务状态。
 
-### Q26：Kubernetes readiness 变为失败后，流量会立即归零吗？
+### Q19：Kubernetes readiness 变为失败后，流量会立即归零吗？
 
 不会保证瞬时归零。探测周期、EndpointSlice 更新、代理/负载均衡器收敛和已有连接复用都会带来传播时间。优雅终止要把 readiness 摘除、入口关闭、连接 drain 和进程退出作为一个有预算的流程设计。
 
-### Q27：preStop 和 SIGTERM 应分别承担什么职责？
+### Q20：preStop 和 SIGTERM 应分别承担什么职责？
 
 preStop 可用于在 SIGTERM 前执行必要的协调动作，但不能无限等待，也不应与应用内部 drain 重复消耗时间。SIGTERM 应触发应用生命周期状态机，停止新工作、排空在途任务并释放资源。两者共同受 Pod 的 termination grace period 约束。
 
