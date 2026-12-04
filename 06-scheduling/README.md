@@ -31,6 +31,7 @@
 - [第八十九课：GSLB 调度决策回放系统：历史快照、确定性复现与差异分析](lesson-89-gslb-decision-replay-deterministic-reproduction-diff-analysis.md)：深入回放输入闭包、历史快照与版本恢复、确定性执行、执行器兼容、策略/状态差异归因、大规模回放任务治理和 Go 实现。
 - [第九十课：GSLB 调度策略实验平台：场景建模、实验编排与效果验证](lesson-90-gslb-policy-experiment-platform-scenario-orchestration-effectiveness.md)：深入实验定义、场景矩阵、数据集版本、任务编排、离线/影子/真实流量实验、统计评估、安全护栏和 Go 平台架构。
 - [第九十一课：GSLB 调度系统故障注入与混沌工程：故障模型、演练编排与恢复验证](lesson-91-gslb-chaos-engineering-fault-injection-recovery-validation.md)：深入故障域建模、分级注入、生产演练护栏、健康状态机、DNS 与真实流量收敛、级联过载保护、Chaos Run 状态机、Go 执行器和恢复证据闭环。
+- [第九十二课：GSLB 调度系统安全架构：权限隔离、供应链安全与攻防治理](lesson-92-gslb-security-architecture-threat-model-zero-trust-supply-chain.md)：深入威胁建模、人类/服务/工作负载身份、RBAC/ABAC 对象级授权、策略执行安全、密钥保护、DNS 数据面安全、SBOM 与制品签名、审计检测和 Go 安全边界。
 
 ## 学习目标
 
