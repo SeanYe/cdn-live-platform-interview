@@ -27,6 +27,7 @@
 - [第八十五课：GSLB 调度系统容量规划、压测模型与性能瓶颈治理](lesson-85-gslb-capacity-planning-load-testing-performance.md)：深入 DNS QPS 建模、单机与集群稳定容量、N+1/地域故障承接、开环压测、软中断与网络瓶颈、过载保护和扩缩容验证。
 - [第八十六课：GSLB 多租户隔离、配额治理与调度公平性](lesson-86-gslb-multi-tenant-isolation-quota-fairness.md)：深入租户资源边界、多层限流、配额与容量预留、加权公平/Max-Min/DRF、Edge 资源保障、噪声邻居隔离和公平性评估。
 - [第八十七课：GSLB 调度策略引擎：规则 DSL、策略编译与高性能执行](lesson-87-gslb-policy-dsl-compiler-execution-engine.md)：深入声明式策略模型、规则优先级与三值语义、DSL 类型/权限/复杂度校验、AST 到 IR 编译、执行计划优化、Go 不可变快照、原子激活、影子评估、灰度回滚及在线预算治理。
+- [第八十八课：GSLB 调度规则冲突检测、策略可解释性与决策审计](lesson-88-gslb-rule-conflict-explainability-decision-audit.md)：深入规则冲突分类、作用域相交与可满足性分析、硬约束/软偏好治理、决策证据模型、版本追踪、异步审计成本控制、隐私保护与故障复盘。
 
 ## 学习目标
 
