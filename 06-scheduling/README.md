@@ -1,6 +1,6 @@
 # 06 CDN 调度系统
 
-> **内容状态：**当前目录提供 CDN 流量调度的知识框架与设计自测，尚未拆分为独立课程文档。后续新增课程时，在本 README 的课程索引中登记；Kubernetes Pod 调度不属于本模块。
+> **内容状态：**本目录提供 CDN 用户到 Edge 流量调度的知识框架、专题课程与设计自测。Kubernetes Pod 调度不属于本模块。
 
 ## 模块边界
 
@@ -11,11 +11,15 @@
 本目录是 **CDN 流量调度的横向知识框架**，不以独立课程文件为唯一组织方式。当前相关课程正文仍按 CDN 核心领域归档：
 
 - [第二课：DNS、GSLB 与 CDN 智能调度机制](../01-cdn/lesson-02-dns-gslb-intelligent-scheduling.md)：本模块的核心课程，覆盖用户识别、Edge 候选集、节点健康与容量过滤、DNS 返回及故障切流。
-- [第十五课：CDN 调度系统的控制面与数据面](../01-cdn/lesson-15-control-plane-data-plane-scheduling.md)：学习控制面策略生成、版本化发布、数据面本地自治及故障保护。该课的示例包含 Edge 到 Origin 的回源选路，因此作为控制面/数据面通用架构的关联材料阅读，不将其视为用户到 Edge 调度的核心课程。
+- [第十五课：CDN 调度系统的控制面与数据面](../01-cdn/lesson-15-control-plane-data-plane-scheduling.md)：学习控制面策略生成、版本化发布、数据面本地自治及故障保护。作为控制面/数据面通用架构的关联材料阅读，不将其视为用户到 Edge 调度的核心课程。
 
 **明确排除：**[第十三课：CDN 回源调度与源站负载均衡](../01-cdn/lesson-13-origin-routing-and-load-balancing.md)和[第十四课：CDN 回源动态调度算法设计](../01-cdn/lesson-14-dynamic-origin-scheduling-algorithm.md)处理的是 Edge 到 Origin 的回源选路，归属 `01-cdn`，不属于本目录的用户到 Edge 调度专题。
 
 本目录聚焦用户到 CDN 边缘节点的流量选路。源站负载均衡在 CDN 回源场景中由 CDN 课程覆盖；直播转码任务调度归入 [02 直播流媒体](../02-live-streaming/README.md)；Kubernetes Pod 调度归入 [11 云原生](../11-cloud-native/README.md)。后续新增调度课程时，先判断调度对象与决策边界，再决定归档位置，避免仅因名称相同而混放。
+## 专题课程
+
+- [第七十九课：CDN 用户到 Edge 调度决策模型与算法设计](lesson-79-cdn-edge-selection-decision-model.md)：深入候选集构建、硬约束过滤、容量预算、网络质量评分、权重选择、热点保护、防抖、故障切流与决策可观测性。与第二课形成“全貌认知 → 决策模型”的递进关系。
+
 ## 学习目标
 
 能够设计从用户识别、候选节点筛选、健康状态判断、负载评分到故障切换的调度流程，并理解 DNS 调度的缓存与收敛限制。
