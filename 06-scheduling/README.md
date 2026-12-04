@@ -21,6 +21,7 @@
 - [第七十九课：CDN 用户到 Edge 调度决策模型与算法设计](lesson-79-cdn-edge-selection-decision-model.md)：深入候选集构建、硬约束过滤、容量预算、网络质量评分、权重选择、热点保护、防抖、故障切流与决策可观测性。与第二课形成“全貌认知 → 决策模型”的递进关系。
 - [第八十课：CDN Edge 健康判定、容量感知与调度防抖](lesson-80-cdn-edge-health-capacity-governance.md)：深入主动/被动探测、健康状态机、Unknown 语义、多资源容量预算、摘除/降权/排空、滞回和渐进恢复。
 - [第八十一课：DNS 调度缓存、Serve-Stale 与故障收敛实战](lesson-81-dns-cache-serve-stale-failure-convergence.md)：深入权威与递归缓存、TTL、RFC 8767 Serve-Stale、负缓存、连接复用，以及 DNS/新连接/业务流量三类收敛测量。
+- [第八十二课：GSLB 调度系统高可用与故障降级设计](lesson-82-gslb-high-availability-degradation.md)：深入控制面/数据面解耦、不可变策略快照、版本治理、陈旧数据降级、多地域故障隔离、权威 DNS 容量保护、多活冲突处理及故障演练。
 
 ## 学习目标
 
