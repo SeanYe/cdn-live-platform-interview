@@ -24,6 +24,7 @@
 - [第八十二课：GSLB 调度系统高可用与故障降级设计](lesson-82-gslb-high-availability-degradation.md)：深入控制面/数据面解耦、不可变策略快照、版本治理、陈旧数据降级、多地域故障隔离、权威 DNS 容量保护、多活冲突处理及故障演练。
 - [第八十三课：GSLB 调度策略灰度发布、回滚与变更安全治理](lesson-83-gslb-policy-rollout-rollback-change-safety.md)：深入变更风险分级、静态校验、离线回放、影子评估、多维灰度、在线守护、自动停止、回滚验证与变更审计。
 - [第八十四课：GSLB 调度可观测性、效果评估与容量反馈闭环](lesson-84-gslb-observability-effectiveness-capacity-feedback.md)：深入端到端观测、决策可解释性、DNS 答案与真实流量偏差、调度 SLI/SLO、多资源容量预测、反馈延迟、防振荡和自动调权护栏。
+- [第八十五课：GSLB 调度系统容量规划、压测模型与性能瓶颈治理](lesson-85-gslb-capacity-planning-load-testing-performance.md)：深入 DNS QPS 建模、单机与集群稳定容量、N+1/地域故障承接、开环压测、软中断与网络瓶颈、过载保护和扩缩容验证。
 
 ## 学习目标
 
