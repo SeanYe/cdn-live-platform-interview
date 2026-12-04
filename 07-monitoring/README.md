@@ -1,6 +1,6 @@
 # 07 监控与可观测性
 
-> **内容状态：**当前目录提供监控与可观测性的知识框架，尚未拆分为独立课程文档。后续课程、实验或案例落地后，在本 README 增加对应入口。
+> **内容状态：**已建立跨系统可观测性平台设计课程；Go、CDN、Linux 与 Kubernetes 的场景化诊断仍分别归属各自模块。
 
 ## 课程归属与关联入口
 
@@ -12,6 +12,10 @@
 - [Kubernetes 生产故障诊断](../11-cloud-native/lesson-49-go-kubernetes-production-troubleshooting-incident-response.md)：将 Metrics、Logs、Traces、Events 与变更记录组织为平台故障证据链；Kubernetes 对象和控制器的诊断步骤仍以云原生模块为准。
 
 本目录定义跨系统通用观测模型、数据规范与平台能力，不复制各业务课程中的专属指标清单。Kubernetes 资源对象的诊断流程归入 [11 云原生](../11-cloud-native/README.md)，其指标、日志和追踪数据仍可复用本模块的统一规范。具体课程按场景分布在对应模块：Go 课程侧重服务埋点、遥测管道、SLO 与告警；CDN 课程侧重边缘分发指标和自动化处置；Linux 课程侧重主机与内核性能诊断。
+
+## 课程
+
+- [第七十七课：跨系统可观测性平台设计——指标、日志、链路与告警闭环](lesson-77-observability-platform-architecture.md)：从平台视角设计遥测采集、Metrics/Logs/Traces 关联、基数与采样治理、采集链路可靠性、告警事件关联及 SLO。
 
 ## 学习目标
 
