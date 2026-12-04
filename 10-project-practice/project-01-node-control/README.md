@@ -1,0 +1,326 @@
+# 项目一：Go CDN 节点管理与监控模拟
+
+> 状态：设计规格已建立，尚未实现。本文定义第一阶段的可执行工程边界；所有“应实现”内容均为计划，不代表已有代码或测试结果。
+
+## 1. 项目目标
+
+构建一个本地可运行的控制服务和多个模拟 Agent，完成以下闭环：
+
+1. Agent 注册并获得节点身份。
+2. Agent 定期发送心跳和运行摘要。
+3. 控制服务根据心跳超时推进节点状态机。
+4. 控制服务发布带版本的配置快照。
+5. Agent 拉取、校验、应用配置并回报实际应用版本。
+6. 运维 API 和指标能够查询节点状态、配置版本及失败原因。
+
+项目验证控制面与数据面职责分离、节点生命周期、配置版本治理和可观测性。它不是生产 CDN 控制平台，不承诺真实边缘节点规模或跨地域高可用。
+
+## 2. 技术约束与最小技术栈
+
+建议第一版采用可替换、易运行的最小依赖：
+
+| 层次 | 选择 | 用途 |
+|---|---|---|
+| 语言 | Go | Control Service 与 Agent |
+| HTTP | 标准库 net/http | REST API 与 Agent 通信 |
+| 持久化 | SQLite（开发阶段） | 节点、状态事件、配置和应用记录 |
+| 配置格式 | JSON | 配置快照与 API 契约 |
+| 指标 | Prometheus exposition format | 服务和 Agent 指标 |
+| 日志 | slog | 结构化日志 |
+| 测试 | testing + httptest | 状态机、API、并发和故障路径 |
+| 本地编排 | Docker Compose（可选） | 控制服务与多个 Agent |
+
+第一阶段不引入 Kubernetes、Kafka、Redis、服务网格或复杂微服务。后续只有在实验目标确实需要时才增加依赖。
+
+## 3. 系统边界与组件职责
+
+```mermaid
+flowchart LR
+  subgraph Control["Control Service"]
+    API["HTTP API"]
+    Registry["Node Registry"]
+    State["Lifecycle State Machine"]
+    Config["Config Publisher"]
+    Store["Repository"]
+    Metrics["Metrics / Logs"]
+    API --> Registry
+    API --> Config
+    Registry --> State
+    Registry --> Store
+    State --> Store
+    Config --> Store
+  end
+  subgraph Agents["模拟 Edge Agents"]
+    A1["Agent A"]
+    A2["Agent B"]
+    A3["Agent C"]
+  end
+  A1 -->|"register / heartbeat / report"| API
+  A2 -->|"register / heartbeat / report"| API
+  A3 -->|"register / heartbeat / report"| API
+  API -->|"config pull"| A1
+  API -->|"config pull"| A2
+  API -->|"config pull"| A3
+```
+
+### Control Service
+
+- 校验节点身份和请求参数。
+- 保存节点元数据、最后心跳时间和状态。
+- 运行状态转换规则。
+- 管理配置版本、灰度范围和回滚目标。
+- 提供只读查询 API、健康检查和 Prometheus 指标。
+- 不进入真实用户请求的数据面路径。
+
+### Agent
+
+- 使用稳定的 node_id 标识自身。
+- 启动后注册，周期性发送心跳。
+- 心跳携带 agent_version、能力摘要、配置应用版本和运行状态。
+- 按控制服务返回的期望版本拉取配置。
+- 校验配置后原子替换本地配置快照。
+- 仅在实际应用后回报 applied_version。
+- 支持停止、重启、网络延迟和请求重复等实验控制。
+
+### Repository
+
+封装数据库访问和事务，不允许 Handler 直接拼接 SQL。状态变更、事件记录和版本推进应在同一事务内完成。
+
+## 4. 核心数据模型
+
+### Node
+
+| 字段 | 类型/语义 | 约束 |
+|---|---|---|
+| node_id | string | 主键，稳定且不可复用 |
+| region | string | 必填 |
+| isp | string | 可未知 |
+| agent_version | string | 版本信息 |
+| lifecycle_state | enum | Online/Suspect/Offline/Recovering |
+| last_heartbeat_at | timestamp | 服务端接收时间 |
+| registered_at | timestamp | 注册时间 |
+| desired_config_version | int64 | 控制面期望版本 |
+| applied_config_version | int64 | Agent 实际应用版本 |
+| updated_at | timestamp | 服务端更新时间 |
+
+### NodeEvent
+
+记录状态转换和关键管理动作：
+- event_id：唯一事件 ID。
+- node_id：节点 ID。
+- event_type：Registered、HeartbeatAccepted、StateChanged、ConfigApplied 等。
+- from_state / to_state：状态转换前后值。
+- observed_at：服务端记录时间。
+- reason：有限枚举或受控短文本。
+- metadata：经过约束的 JSON 扩展信息。
+
+事件日志用于审计与排查，不作为唯一实时状态读取来源。
+
+### ConfigSnapshot
+
+- version：单调递增的配置版本。
+- schema_version：配置结构版本。
+- content：不可变 JSON 快照。
+- checksum：内容摘要。
+- created_at、created_by、description。
+- rollout_id：所属灰度批次（可空）。
+- status：Draft、Validated、Published、RolledBack。
+
+### ConfigApplication
+
+- node_id、config_version。
+- status：Pending、Applied、Rejected。
+- applied_at、error_code、error_message。
+- 唯一约束：同一 node_id + config_version 只有一条当前应用结果；重试更新结果或追加独立 attempt 记录，需在实现前选定一种清晰语义。
+
+## 5. 节点状态机
+
+状态语义：
+
+- **Online**：心跳在正常窗口内，节点可参与管理操作。
+- **Suspect**：超过心跳宽限阈值，暂时认为可能失联；不立即认定永久离线。
+- **Offline**：超过离线阈值，节点被控制面视为不可用。
+- **Recovering**：离线节点重新注册/心跳后，正在通过连续健康窗口确认恢复。
+
+建议转换：
+
+```mermaid
+stateDiagram-v2
+  [*] --> Online: 注册成功
+  Online --> Suspect: heartbeat age > T_suspect
+  Suspect --> Online: 心跳恢复且未达到离线阈值
+  Suspect --> Offline: heartbeat age > T_offline
+  Offline --> Recovering: 收到有效心跳
+  Recovering --> Online: 连续健康窗口满足
+  Recovering --> Offline: 再次超时或健康检查失败
+```
+
+实现约束：
+- T_offline 必须大于 T_suspect；参数可配置并在启动时校验。
+- 所有判定使用控制服务的接收时间，不信任 Agent 本地时钟作为超时依据。
+- 心跳请求应幂等；重复心跳不得重复生成无意义状态事件。
+- 状态转换需要在数据库事务内进行，并记录 from/to/reason。
+- 后台扫描器应分页处理，避免一次扫描锁住全部节点。
+- 状态转换必须带当前状态条件更新，避免扫描器与心跳 Handler 竞争时发生倒退。
+- 进程重启后从持久化状态和 last_heartbeat_at 重新计算，不依赖内存定时器状态。
+
+## 6. API 契约草案
+
+所有接口使用 JSON；时间统一 RFC 3339 UTC；错误响应使用稳定 error_code，不将内部堆栈返回客户端。
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| POST | /api/v1/nodes/register | 节点注册/重新注册 |
+| POST | /api/v1/nodes/{node_id}/heartbeat | 心跳与运行摘要 |
+| GET | /api/v1/nodes/{node_id} | 查询节点详情 |
+| GET | /api/v1/nodes | 按状态/地域分页查询 |
+| GET | /api/v1/nodes/{node_id}/config | 获取节点期望配置 |
+| POST | /api/v1/nodes/{node_id}/config-applications | 上报配置应用结果 |
+| POST | /api/v1/configs | 创建配置快照 |
+| POST | /api/v1/configs/{version}/validate | 校验配置 |
+| POST | /api/v1/configs/{version}/publish | 发布配置 |
+| POST | /api/v1/configs/{version}/rollback | 回滚到已知有效快照 |
+| GET | /api/v1/configs/{version}/applications | 查询应用进度 |
+| GET | /healthz | 进程存活 |
+| GET | /readyz | 依赖就绪 |
+| GET | /metrics | Prometheus 指标 |
+
+### 心跳请求示例
+
+```json
+{
+  "agent_version": "0.1.0",
+  "sequence": 42,
+  "applied_config_version": 7,
+  "health": {
+    "status": "healthy",
+    "cpu_utilization": 0.32,
+    "active_connections": 120
+  }
+}
+```
+
+sequence 仅用于识别同一 Agent 会话内的重复/乱序心跳，不作为跨 Agent 的全局 fencing token。服务端仍以自身接收时间维护心跳新鲜度。
+
+### 心跳响应示例
+
+```json
+{
+  "server_time": "2026-12-04T08:00:00Z",
+  "lifecycle_state": "Online",
+  "desired_config_version": 8,
+  "heartbeat_interval_seconds": 5
+}
+```
+
+## 7. 配置发布与应用确认
+
+配置发布流程：
+
+1. 创建 Draft 快照，服务端分配版本。
+2. 校验 JSON Schema、字段范围、引用关系和兼容性。
+3. 发布为不可变版本，不允许原地修改已发布内容。
+4. 创建 rollout，确定目标节点集合或分组。
+5. 节点拉取期望版本及 checksum。
+6. Agent 下载完整快照并验证 schema/checksum。
+7. Agent 在本地构造新配置，成功后通过原子指针切换生效。
+8. Agent 回报 Applied 或 Rejected，控制面记录结果。
+9. 观察应用率和错误指标，达到阈值后扩大灰度；异常则暂停并回滚期望版本。
+
+关键语义：
+- “发布成功”不等于“节点已应用”。
+- “节点下载成功”不等于“配置校验成功”。
+- “配置校验成功”不等于“已生效”。
+- 节点回报旧版本不得使 applied_config_version 倒退。
+- 回滚是发布一个新的期望版本，指向之前的配置内容；不删除历史版本，也不把版本号倒退。
+- 第一阶段采用 Agent 拉取模型，避免把消息推送可靠性作为额外变量。
+
+## 8. 并发与事务边界
+
+必须明确下列原子边界：
+
+- 注册：节点唯一标识冲突时按明确策略拒绝或更新元数据，不能无条件覆盖其他节点身份。
+- 心跳：更新 last_heartbeat_at、会话 sequence 和必要状态转换应一致处理。
+- 状态扫描：按旧状态和超时条件 CAS 更新，避免覆盖并发心跳带来的恢复状态。
+- 配置发布：版本分配、快照写入、rollout 创建应处于同一事务或有可恢复的状态机。
+- 应用上报：只允许 applied version 单调推进；应用记录和节点当前版本更新需保持一致。
+
+若数据库提交返回超时或连接断开，调用方不能直接假设事务失败。管理 API 应支持通过资源 ID/版本查询最终状态，必要时使用幂等请求标识。
+
+## 9. 指标与日志
+
+建议的低基数指标：
+
+| 指标 | 类型 | 标签 |
+|---|---|---|
+| node_heartbeat_requests_total | Counter | result |
+| node_state_transitions_total | Counter | from_state, to_state, reason |
+| node_last_heartbeat_age_seconds | Gauge | region, lifecycle_state |
+| node_config_apply_total | Counter | result |
+| node_config_apply_duration_seconds | Histogram | result |
+| config_rollout_nodes | Gauge | rollout_status |
+| control_api_requests_total | Counter | method, route, status_class |
+
+禁止将 node_id、请求 ID、原始错误文本作为 Prometheus 标签。节点级细节通过查询 API、结构化日志或事件记录获取。
+
+结构化日志应包含 trace_id/request_id、node_id（日志字段而非指标标签）、operation、result、config_version 和受控 error_code；不得记录认证凭据或完整敏感配置。
+
+## 10. 测试矩阵
+
+| 层次 | 必测场景 |
+|---|---|
+| 状态机单测 | 每条合法转换、非法转换、阈值边界 |
+| Repository 测试 | 唯一约束、事务回滚、CAS 更新 |
+| API 测试 | 参数校验、认证失败、重复请求、错误映射 |
+| 并发测试 | 心跳与离线扫描竞争、重复心跳、乱序 sequence |
+| 配置测试 | schema 失败、checksum 不匹配、旧版本拒绝、回滚 |
+| Agent 测试 | 重启、控制面不可达、本地配置原子切换 |
+| 故障测试 | 网络延迟/丢包、Agent 暂停、控制服务重启、数据库不可用 |
+
+测试报告应区分单元测试、真实 SQLite 集成测试和多进程端到端实验。使用 httptest 不等于验证了多进程故障恢复。
+
+## 11. 实施里程碑
+
+### P0：工程骨架与节点注册
+- 初始化 Go module、目录结构、配置加载、日志、HTTP Server。
+- 建立数据库迁移和 Repository 接口。
+- 实现注册、查询和 API 错误模型。
+- 验收：干净环境按 README 命令启动；注册数据可持久化；单测和集成测试通过。
+
+### P1：心跳与状态机
+- Agent 注册和周期心跳。
+- 状态机与后台超时扫描。
+- 解决心跳与扫描并发竞争。
+- 验收：可启动多个 Agent；注入暂停/恢复后状态按阈值变化；重启后状态可恢复。
+
+### P2：配置版本与灰度
+- 配置快照、Schema 校验、版本分配。
+- Agent 拉取、校验、原子应用和结果回报。
+- rollout 查询、暂停和逻辑回滚。
+- 验收：旧版本不能覆盖新版本；应用失败可见；回滚生成新版本。
+
+### P3：可观测与故障演练
+- 指标、结构化日志、关键仪表盘。
+- 故障注入脚本和实验报告。
+- 验收：至少完成 Agent 失联、控制服务重启、配置应用失败三类实验；报告记录环境、步骤、预期/实际和结论。
+
+## 12. 最终交付清单
+
+- [ ] 可独立启动的 Control Service。
+- [ ] 可配置数量的模拟 Agent。
+- [ ] 数据库迁移和样例配置。
+- [ ] API 契约（OpenAPI 或等价文档）。
+- [ ] 架构图、状态机图和配置发布时序图。
+- [ ] 单元、集成、并发和端到端测试。
+- [ ] 故障注入脚本与实验记录。
+- [ ] 指标定义、日志样例和运行截图/数据。
+- [ ] 已知限制、未实现项和后续演进说明。
+- [ ] 面试说明中准确区分本人实现、参考实现和未实现内容。
+
+## 13. 非目标与风险控制
+
+- 不实现真实 CDN DNS/GSLB 和用户流量调度。
+- 不实现边缘缓存一致性、PURGE、版本栅栏、Redis Lua 或多实例 singleflight 代码；这些实现按项目约定暂缓。
+- 不把模拟 Agent 数量当作生产容量证明。
+- 不把配置版本号误称为分布式租约 fencing token。
+- 不承诺 exactly-once；对重复请求、超时结果未知和外部副作用明确处理边界。
