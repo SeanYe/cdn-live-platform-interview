@@ -234,6 +234,13 @@ DNS 数据面每次请求都处于延迟敏感路径。推荐执行过程：
 Go 中可以把编译产物建模为只读对象图，构建完成后不再修改。数据面通过原子指针切换当前快照：
 
 ~~~go
+package policy
+
+import "sync/atomic"
+
+// ExecutionPlan 在构建完成后只读；真实字段由具体 IR/执行器定义。
+type ExecutionPlan struct{}
+
 type Snapshot struct {
     Version  uint64
     Checksum [32]byte
@@ -249,7 +256,8 @@ func (e *Engine) Current() *Snapshot {
 }
 
 func (e *Engine) Activate(next *Snapshot) {
-    // next 必须已完成校验，且发布后不再被修改。
+    // 调用方必须先完成校验、版本检查和发布授权。
+    // next 发布后不可再修改其引用对象、切片或 map。
     e.current.Store(next)
 }
 ~~~
