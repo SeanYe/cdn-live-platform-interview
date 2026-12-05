@@ -32,6 +32,7 @@
 - [第九十课：GSLB 调度策略实验平台：场景建模、实验编排与效果验证](lesson-90-gslb-policy-experiment-platform-scenario-orchestration-effectiveness.md)：深入实验定义、场景矩阵、数据集版本、任务编排、离线/影子/真实流量实验、统计评估、安全护栏和 Go 平台架构。
 - [第九十一课：GSLB 调度系统故障注入与混沌工程：故障模型、演练编排与恢复验证](lesson-91-gslb-chaos-engineering-fault-injection-recovery-validation.md)：深入故障域建模、分级注入、生产演练护栏、健康状态机、DNS 与真实流量收敛、级联过载保护、Chaos Run 状态机、Go 执行器和恢复证据闭环。
 - [第九十二课：GSLB 调度系统安全架构：权限隔离、供应链安全与攻防治理](lesson-92-gslb-security-architecture-threat-model-zero-trust-supply-chain.md)：深入威胁建模、人类/服务/工作负载身份、RBAC/ABAC 对象级授权、策略执行安全、密钥保护、DNS 数据面安全、SBOM 与制品签名、审计检测和 Go 安全边界。
+- [第九十三课：GSLB 调度系统多活架构与跨地域一致性：控制面协同、冲突解决与故障切换](lesson-93-gslb-multi-active-cross-region-consistency-failover.md)：深入多活模型、一致性分级、单写者与共识复制、策略版本冲突、fencing、跨地域状态复制、故障切换、DNS 本地快照和 Go 条件提交。
 
 ## 学习目标
 
