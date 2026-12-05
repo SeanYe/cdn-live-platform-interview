@@ -35,6 +35,7 @@
 - [第九十三课：GSLB 调度系统多活架构与跨地域一致性：控制面协同、冲突解决与故障切换](lesson-93-gslb-multi-active-cross-region-consistency-failover.md)：深入多活模型、一致性分级、单写者与共识复制、策略版本冲突、fencing、跨地域状态复制、故障切换、DNS 本地快照和 Go 条件提交。
 - [第九十四课：GSLB 调度系统容量自治与过载控制：全局预算、局部保护与级联故障治理](lesson-94-gslb-capacity-autonomy-overload-control-cascade-failure-governance.md)：深入多资源容量模型、全局/地域/节点/租户分层预算、故障承接余量、预算租约与 epoch、容量快照陈旧治理、准入控制、限流与负载削减、渐进切流和级联故障防护。
 - [第九十五课：GSLB 调度决策的在线自适应与反馈控制：权重动态调整、稳定性分析与防振荡设计](lesson-95-gslb-online-adaptive-feedback-control-stability.md)：深入多目标控制、真实流量反馈归因、DNS 缓存与连接复用延迟、EWMA、死区与滞回、PI 控制和积分抗饱和、多控制器仲裁、探索治理、灰度与回滚。
+- [第九十六课：GSLB 全局流量工程：流量整形、渐进迁移、热点分散与全局流量治理](lesson-96-gslb-global-traffic-engineering-shaping-migration-hotspot-governance.md)：深入 DNS/连接/请求/带宽流量模型、Token Bucket 与有界队列、迁移状态机和速率约束、热点分散与缓存局部性、多控制器仲裁、全局预算和真实流量观测。
 
 ## 学习目标
 
