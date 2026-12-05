@@ -412,10 +412,17 @@ type Decision struct {
 }
 
 func Adjust(cfg Config, in Input) (Decision, error) {
-    if cfg.Kp < 0 || cfg.Deadband < 0 || cfg.MaxStep <= 0 ||
-        cfg.MinWeight <= 0 || cfg.MaxWeight < cfg.MinWeight ||
+    finite := func(v float64) bool {
+        return !math.IsNaN(v) && !math.IsInf(v, 0)
+    }
+    if !finite(cfg.Target) || !finite(cfg.Kp) || !finite(cfg.Deadband) ||
+        !finite(cfg.MaxStep) || !finite(cfg.MinWeight) ||
+        !finite(cfg.MaxWeight) || !finite(in.CurrentWeight) ||
+        !finite(in.Observed) || cfg.Kp < 0 || cfg.Deadband < 0 ||
+        cfg.MaxStep <= 0 || cfg.MinWeight <= 0 ||
+        cfg.MaxWeight < cfg.MinWeight ||
         in.CurrentWeight < cfg.MinWeight || in.CurrentWeight > cfg.MaxWeight ||
-        math.IsNaN(in.Observed) || math.IsInf(in.Observed, 0) {
+        in.MinSamples < 0 || in.SampleCount < 0 {
         return Decision{}, ErrInvalidInput
     }
 
