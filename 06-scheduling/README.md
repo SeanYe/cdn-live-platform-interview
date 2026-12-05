@@ -33,6 +33,7 @@
 - [第九十一课：GSLB 调度系统故障注入与混沌工程：故障模型、演练编排与恢复验证](lesson-91-gslb-chaos-engineering-fault-injection-recovery-validation.md)：深入故障域建模、分级注入、生产演练护栏、健康状态机、DNS 与真实流量收敛、级联过载保护、Chaos Run 状态机、Go 执行器和恢复证据闭环。
 - [第九十二课：GSLB 调度系统安全架构：权限隔离、供应链安全与攻防治理](lesson-92-gslb-security-architecture-threat-model-zero-trust-supply-chain.md)：深入威胁建模、人类/服务/工作负载身份、RBAC/ABAC 对象级授权、策略执行安全、密钥保护、DNS 数据面安全、SBOM 与制品签名、审计检测和 Go 安全边界。
 - [第九十三课：GSLB 调度系统多活架构与跨地域一致性：控制面协同、冲突解决与故障切换](lesson-93-gslb-multi-active-cross-region-consistency-failover.md)：深入多活模型、一致性分级、单写者与共识复制、策略版本冲突、fencing、跨地域状态复制、故障切换、DNS 本地快照和 Go 条件提交。
+- [第九十四课：GSLB 调度系统容量自治与过载控制：全局预算、局部保护与级联故障治理](lesson-94-gslb-capacity-autonomy-overload-control-cascade-failure-governance.md)：深入多资源容量模型、全局/地域/节点/租户分层预算、故障承接余量、预算租约与 epoch、容量快照陈旧治理、准入控制、限流与负载削减、渐进切流和级联故障防护。
 
 ## 学习目标
 
