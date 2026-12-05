@@ -608,9 +608,19 @@ go build -gcflags="-m=2" ./...
 
 ## 12. 高频面试题
 
-### Q1：G、M、P 分别是什么？为什么需要 P？
-G 表示 goroutine，M 表示 OS 线程，P 表示执行 Go 代码所需的资源。P 将调度资源与 OS 线程解耦，使 runtime 能在 M 阻塞时安排其他 M 执行可运行 G，并通过本地队列降低调度竞争。
+### Q1：G、M、P 分别是什么？为什么 Go 调度器需要 P？
 
+G 是 goroutine，保存 goroutine 的运行状态、栈和调度上下文；M 是真正执行 Go 指令的操作系统线程；P 是执行 Go 代码所需的调度资源，包含本地运行队列、run next 槽位、mcache 等 per-P 运行时状态。
+
+引入 P 的核心目的是把 Go 代码的执行资源与 OS 线程解耦，同时通过 per-P 状态和本地运行队列减少全局调度竞争。M 必须持有 P 才能执行 Go 代码；但 M 进入系统调用后可以暂时不持有 P。
+
+当某个 M 进入阻塞系统调用时，runtime 可以在适当时机释放或回收它持有的 P，并让其他 M 获取该 P，继续执行可运行的 G。这里不是“进入任何 syscall 都立即交出 P”：具体时机取决于系统调用路径；系统监控线程也会在适当条件下回收处于 syscall 状态的 P。若 syscall 返回时原 M 仍能重新获取 P，可以继续执行；否则对应 G 需要重新进入调度流程。
+
+调度时，P 通常优先处理 runnext 和本地运行队列；没有本地工作时，runtime 会结合全局运行队列、Netpoller 返回的就绪 G，以及从其他 P 窃取工作等机制寻找任务。全局队列检查还承担公平性作用，避免其中的 G 长期得不到调度。这是概念性概括，不应理解为所有场景都严格执行同一条固定查找顺序。
+
+P 的数量由 GOMAXPROCS 控制，它限制同时执行 Go 代码的并行度，不等于 goroutine 数量，也不等于 OS 线程总数。P 是 runtime 的逻辑执行资源，不是物理 CPU 核心。
+
+工程排障不能只看 GOMAXPROCS。容器环境还要核对 Go 工具链版本、主模块 go 指令、GOMAXPROCS 是否被显式覆盖、CPU quota/affinity、CPU throttling、Runnable G 数量和 p99 延迟。增加 P 或 goroutine 数量不一定提升吞吐，可能反而增加调度竞争和排队。
 ### Q2：GOMAXPROCS 控制什么？
 它控制同时执行 Go 代码的 P 数量，不限制 goroutine 总数，也不等于 OS 线程上限。容器环境还要结合 CPU quota 和 Go 版本默认策略判断。
 
