@@ -103,14 +103,15 @@ T(t) = \min(B, T(t_0) + r(t-t_0))
 
 请求消耗 c 个令牌，只有 T 足够时才准入。令牌桶适合允许有限突发的速率控制；它本身不保证并发上限，也不自动提供跨节点全局一致性。
 
-### 3.2 令牌桶与有界队列的 Go 示例
+### 3.2 令牌桶与并发准入门闩的 Go 示例
 
-下面示例是单进程、并发安全的本地准入器。它用单调时钟推进令牌补充，并限制队列容量。它不提供跨实例共享配额，也不负责公平调度。
+下面示例是单进程、并发安全的本地准入器：令牌桶控制进入速率，`InFlightGate` 限制同时执行的任务数。后者是并发门闩，不是等待队列；它不会保存未获准任务，也不提供跨实例共享配额或公平调度。
 
 ~~~go
 package admission
 
 import (
+	"math"
 	"sync"
 	"time"
 )
@@ -124,15 +125,16 @@ type Bucket struct {
 }
 
 func NewBucket(rate, burst float64) *Bucket {
-	if rate <= 0 || burst < 1 {
-		panic("rate must be positive and burst must be >= 1")
+	if math.IsNaN(rate) || math.IsInf(rate, 0) || rate <= 0 ||
+		math.IsNaN(burst) || math.IsInf(burst, 0) || burst < 1 {
+		panic("rate must be finite and positive; burst must be finite and >= 1")
 	}
 	now := time.Now()
 	return &Bucket{rate: rate, burst: burst, tokens: burst, last: now}
 }
 
 func (b *Bucket) Allow(cost float64) bool {
-	if cost <= 0 {
+	if math.IsNaN(cost) || math.IsInf(cost, 0) || cost <= 0 {
 		return false
 	}
 
@@ -155,22 +157,22 @@ func (b *Bucket) Allow(cost float64) bool {
 	return true
 }
 
-type Queue struct {
+type InFlightGate struct {
 	slots chan struct{}
 }
 
-func NewQueue(maxInFlight int) *Queue {
+func NewInFlightGate(maxInFlight int) *InFlightGate {
 	if maxInFlight <= 0 {
 		panic("maxInFlight must be positive")
 	}
-	return &Queue{slots: make(chan struct{}, maxInFlight)}
+	return &InFlightGate{slots: make(chan struct{}, maxInFlight)}
 }
 
-func (q *Queue) TryAcquire() (release func(), ok bool) {
+func (g *InFlightGate) TryAcquire() (release func(), ok bool) {
 	select {
-	case q.slots <- struct{}{}:
+	case g.slots <- struct{}{}:
 		var once sync.Once
-		return func() { once.Do(func() { <-q.slots }) }, true
+		return func() { once.Do(func() { <-g.slots }) }, true
 	default:
 		return nil, false
 	}
@@ -178,12 +180,12 @@ func (q *Queue) TryAcquire() (release func(), ok bool) {
 ~~~
 
 工程注意事项：
-- 配置输入应校验 NaN、Inf、非正速率和非法突发容量，避免浮点比较失效。
+- 示例构造函数实际校验 NaN、Inf、非正速率和非法突发容量；请求成本也拒绝 NaN、Inf 和非正值。生产代码宜返回配置错误而不是 panic。
 - 令牌扣减和业务执行不是同一事务；请求失败后是否退还令牌必须由明确策略决定。
 - 进程重启会重置本地桶状态；多实例各有一个桶时，总允许速率可能近似按实例数放大。
 - 全局配额可采用中心化分配、分片租约或本地预算租约等方案，但必须处理租约过期、重复分配、网络分区和预算回收。
-- 队列必须有最大长度、最大等待时间和取消传播；无限队列只是把过载转化为内存耗尽与尾延迟。
-- 对实时、低延迟业务，排队可能比快速拒绝更差；应按业务 SLO 决定排队还是 shed。
+- 如果业务需要等待队列，应另行实现有界任务队列与 worker pool，并设置最大队列长度、最大等待时间和 context 取消传播；本例的并发门闩在无空闲槽位时立即拒绝，不会排队。无限队列只是把过载转化为内存耗尽与尾延迟。
+- 对实时、低延迟业务，排队可能比快速拒绝更差；应按业务 SLO 决定排队还是 shed。令牌桶控制速率，并发门闩控制在途任务数，二者不能互相替代。
 
 ## 4. 渐进迁移：控制迁移步长，而不是一次性切权重
 
