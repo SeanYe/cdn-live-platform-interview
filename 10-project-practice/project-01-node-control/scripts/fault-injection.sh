@@ -81,10 +81,11 @@ config-apply-failure)
   require_command curl; require_command jq
   AGENT_BIN="${AGENT_BIN:-}"; FAILURE_AGENT_NODE_ID="${FAILURE_AGENT_NODE_ID:-}"; FAILURE_AGENT_TOKEN="${FAILURE_AGENT_TOKEN:-}"
   [[ -n "$ADMIN_TOKEN" && -n "$AGENT_BIN" && -x "$AGENT_BIN" && -n "$FAILURE_AGENT_NODE_ID" && -n "$FAILURE_AGENT_TOKEN" ]] || { echo "ADMIN_TOKEN, AGENT_BIN, FAILURE_AGENT_NODE_ID and FAILURE_AGENT_TOKEN are required" >&2; exit 2; }
-  bad_path="${FAILURE_CONFIG_PATH:-$ROOT_DIR/data/fault-config-target}"; mkdir -p "$bad_path"
+  failure_config_path="${FAILURE_CONFIG_PATH:-$ROOT_DIR/data/p3-failure-$FAILURE_AGENT_NODE_ID-$.json}"
+  if [[ -e "$failure_config_path" ]]; then echo "FAILURE_CONFIG_PATH already exists; choose a dedicated unused path" >&2; exit 2; fi
   agent_log="${FAILURE_AGENT_LOG:-$ROOT_DIR/experiments/results/failure-agent.log}"
   env CONTROL_URL="$CONTROL_URL" NODE_ID="$FAILURE_AGENT_NODE_ID" NODE_REGION="${NODE_REGION:-test-region}" NODE_ISP="${NODE_ISP:-test-isp}" \
-    AGENT_VERSION="${AGENT_VERSION:-p3-fault-test}" AGENT_TOKEN="$FAILURE_AGENT_TOKEN" AGENT_HEALTH_STATUS=healthy AGENT_CONFIG_PATH="$bad_path" \
+    AGENT_VERSION="${AGENT_VERSION:-p3-fault-test}" AGENT_TOKEN="$FAILURE_AGENT_TOKEN" AGENT_HEALTH_STATUS=healthy AGENT_FAULT_CONFIG_WRITE=1 AGENT_CONFIG_PATH="$failure_config_path" \
     "$AGENT_BIN" >> "$agent_log" 2>&1 &
   agent_pid=$!
   cleanup_agent() { kill -TERM "$agent_pid" 2>/dev/null || true; wait "$agent_pid" 2>/dev/null || true; }
@@ -103,7 +104,7 @@ config-apply-failure)
   rollout="$(curl -fsS -X POST "$CONTROL_URL/api/v1/configs/$version/publish" -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
     -d "{\"target_node_ids\":[\"$FAILURE_AGENT_NODE_ID\"],\"batch_size\":1}")"
   rollout_id="$(jq -er '.rollout_id // .id' <<<"$rollout")"
-  record "experiment=config-apply-failure node=$FAILURE_AGENT_NODE_ID version=$version rollout=$rollout_id target_path_is_directory=true"
+  record "experiment=config-apply-failure node=$FAILURE_AGENT_NODE_ID version=$version rollout=$rollout_id fault=AGENT_FAULT_CONFIG_WRITE"
   deadline=$((SECONDS + WAIT_SECONDS)); rollout_status=""
   while (( SECONDS < deadline )); do
     rollout_status="$(curl -fsS --connect-timeout 1 --max-time 3 -H "Authorization: Bearer $ADMIN_TOKEN" "$CONTROL_URL/api/v1/rollouts/$rollout_id" 2>/dev/null | jq -r '.status // empty' 2>/dev/null || true)"
@@ -124,7 +125,7 @@ Usage:
   scripts/fault-injection.sh config-apply-failure
     Requires ADMIN_TOKEN, AGENT_BIN, FAILURE_AGENT_NODE_ID and FAILURE_AGENT_TOKEN.
     The failure Agent token must already be configured in AGENT_TOKENS_JSON.
-    This mode uses an existing directory as the config target to force an atomic rename failure.
+    This mode sets AGENT_FAULT_CONFIG_WRITE=1 to inject a failure at the local atomic-write boundary after the Agent starts normally.
 USAGE
   exit 2
   ;;

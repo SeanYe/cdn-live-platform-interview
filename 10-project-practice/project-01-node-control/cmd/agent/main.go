@@ -39,6 +39,7 @@ type agentConfig struct {
 	CPUUtilization *float64
 	ActiveConnections *int64
 	ConfigPath string
+	InjectConfigApplyFailure bool
 }
 
 type registerResponse struct {
@@ -173,6 +174,12 @@ func loadConfig() (agentConfig, error) {
 		ConfigPath: strings.TrimSpace(os.Getenv("AGENT_CONFIG_PATH")),
 		HeartbeatPeriod: 5 * time.Second,
 		HealthStatus: envOrDefault("AGENT_HEALTH_STATUS", "healthy"),
+	}
+	if raw := strings.TrimSpace(os.Getenv("AGENT_FAULT_CONFIG_WRITE")); raw != "" {
+		if raw != "0" && raw != "1" {
+			return agentConfig{}, errors.New("AGENT_FAULT_CONFIG_WRITE must be 0 or 1")
+		}
+		cfg.InjectConfigApplyFailure = raw == "1"
 	}
 	if !nodeIDPattern.MatchString(cfg.NodeID) {
 		return agentConfig{}, errors.New("NODE_ID is required and must contain only letters, digits, dot, underscore, colon or hyphen")
@@ -351,8 +358,14 @@ func syncDesiredConfig(ctx context.Context, client *http.Client, cfg agentConfig
 		status, errorCode, errorMessage = "Rejected", "version_checksum_conflict", "same version was already applied with a different checksum"
 	} else if current.Version < snapshot.Version {
 		next := localConfigState{Version: snapshot.Version, Checksum: snapshot.Checksum, Content: append(json.RawMessage(nil), snapshot.Content...)}
-		if err := writeLocalConfigAtomically(cfg.ConfigPath, next); err != nil {
-			status, errorCode, errorMessage = "Rejected", "local_apply_failed", err.Error()
+		var applyErr error
+		if cfg.InjectConfigApplyFailure {
+			applyErr = errors.New("injected local config write failure")
+		} else {
+			applyErr = writeLocalConfigAtomically(cfg.ConfigPath, next)
+		}
+		if applyErr != nil {
+			status, errorCode, errorMessage = "Rejected", "local_apply_failed", applyErr.Error()
 		} else {
 			*current = next
 		}

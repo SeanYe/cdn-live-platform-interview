@@ -657,7 +657,7 @@ Control Service 重启实验：服务应由直接二进制启动，以便传入 
 ADMIN_TOKEN="$ADMIN_TOKEN" NODE_ID=edge-001 CONTROL_PID="$CONTROL_PID" CONTROL_BIN="$PWD/bin/control" scripts/fault-injection.sh control-restart
 ~~~
 
-配置应用失败实验：在 AGENT_TOKENS_JSON 中预先增加专用的 failure node token。脚本会启动一个失败测试 Agent，将 AGENT_CONFIG_PATH 指向已存在目录，随后创建有效快照并发布给该 Agent；预期原子替换失败、Agent 上报 Rejected、rollout 进入 Failed。
+配置应用失败实验：在 AGENT_TOKENS_JSON 中预先增加专用的 failure node token。脚本会启动一个失败测试 Agent，并设置默认关闭的 AGENT_FAULT_CONFIG_WRITE=1。Agent 正常启动、注册并拉取有效快照，在本地原子写入边界注入可控失败；预期 Agent 上报 Rejected、rollout 进入 Failed。
 
 ~~~bash
 ADMIN_TOKEN="$ADMIN_TOKEN" AGENT_BIN="$PWD/bin/agent" FAILURE_AGENT_NODE_ID=edge-failure FAILURE_AGENT_TOKEN="$FAILURE_AGENT_TOKEN" scripts/fault-injection.sh config-apply-failure

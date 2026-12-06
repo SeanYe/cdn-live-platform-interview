@@ -55,7 +55,7 @@
 
 ## 5. 实验三：配置应用失败
 
-**注入方式：**将失败测试 Agent 的 AGENT_CONFIG_PATH 指向一个已存在的目录。Agent 创建临时文件成功，但将普通文件原子 rename 到目录路径应失败；Agent 上报 Rejected，控制面应将 rollout 标记为 Failed。
+**注入方式：**使用专用测试 Agent，并设置 AGENT_FAULT_CONFIG_WRITE=1。该开关默认关闭，只在完成配置校验、进入本地配置写入步骤时返回可控错误；Agent 应正常启动、注册、拉取快照，再上报 Rejected，控制面应将 rollout 标记为 Failed。
 
 | 验证项 | 预期结果 | 实际结果 |
 |---|---|---|

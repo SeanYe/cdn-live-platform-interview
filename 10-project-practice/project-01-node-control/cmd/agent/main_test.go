@@ -1,9 +1,13 @@
 package main
 
 import (
+ "context"
  "crypto/sha256"
  "encoding/hex"
  "encoding/json"
+ "errors"
+ "net/http"
+ "net/http/httptest"
  "os"
  "path/filepath"
  "testing"
@@ -113,4 +117,52 @@ func TestLocalConfigAtomicPersistenceAndAttemptIdempotency(t *testing.T) {
  if !isUUIDv4(first){t.Fatalf("attempt ID is not a UUIDv4: %s",first)}
  if err:=os.WriteFile(path,[]byte(`{"version":7,"checksum":"bad","content":{}}`),0o600);err!=nil{t.Fatal(err)}
  if _,err:=loadAppliedConfig(path);err==nil{t.Fatal("corrupt local config state was accepted")}
+}
+
+func TestLoadConfigFaultInjectionIsExplicitOptIn(t *testing.T) {
+ setAgentEnvironment(t)
+ t.Setenv("AGENT_FAULT_CONFIG_WRITE", "1")
+ cfg, err := loadConfig()
+ if err != nil { t.Fatal(err) }
+ if !cfg.InjectConfigApplyFailure { t.Fatal("fault injection should be enabled by value 1") }
+ t.Setenv("AGENT_FAULT_CONFIG_WRITE", "0")
+ cfg, err = loadConfig()
+ if err != nil { t.Fatal(err) }
+ if cfg.InjectConfigApplyFailure { t.Fatal("fault injection should be disabled by value 0") }
+ t.Setenv("AGENT_FAULT_CONFIG_WRITE", "true")
+ if _, err := loadConfig(); err == nil { t.Fatal("non-boolean fault injection value should be rejected") }
+}
+
+func TestSyncDesiredConfigInjectsLocalWriteFailureAndReportsRejected(t *testing.T) {
+ content := []byte("{\"cache_ttl_seconds\":600,\"max_connections\":50000,\"origin_base_url\":\"https://origin.example.com\",\"purge_on_update\":true}")
+ sum := sha256.Sum256(content)
+ checksum := hex.EncodeToString(sum[:])
+ var reported bool
+ server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+  switch {
+  case r.Method == http.MethodGet && r.URL.Path == "/api/v1/nodes/edge-001/config":
+   if r.Header.Get("X-Agent-Session-ID") != "session-current" { t.Errorf("unexpected session header: %q", r.Header.Get("X-Agent-Session-ID")) }
+   w.Header().Set("Content-Type", "application/json")
+   _ = json.NewEncoder(w).Encode(configSnapshotResponse{Version: 2, SchemaVersion: "1", Checksum: checksum, Content: content})
+  case r.Method == http.MethodPost && r.URL.Path == "/api/v1/nodes/edge-001/config-applications":
+   var payload map[string]any
+   if err := json.NewDecoder(r.Body).Decode(&payload); err != nil { t.Errorf("decode application report: %v", err) }
+   if payload["status"] != "Rejected" || payload["error_code"] != "local_apply_failed" || payload["error_message"] != "injected local config write failure" {
+    t.Errorf("unexpected application report: %#v", payload)
+   }
+   reported = true
+   w.WriteHeader(http.StatusOK)
+  default:
+   http.NotFound(w, r)
+  }
+ }))
+ defer server.Close()
+ path := filepath.Join(t.TempDir(), "config.json")
+ cfg := agentConfig{ControlURL: server.URL, NodeID: "edge-001", Token: "agent-token-for-test", ConfigPath: path, InjectConfigApplyFailure: true}
+ current := localConfigState{}
+ err := syncDesiredConfig(context.Background(), server.Client(), cfg, "session-current", 2, &current)
+ if err == nil { t.Fatal("expected injected config application failure") }
+ if !reported { t.Fatal("Agent did not report the rejected application") }
+ if current.Version != 0 { t.Fatalf("failed application advanced local version to %d", current.Version) }
+ if _, statErr := os.Stat(path); !errors.Is(statErr, os.ErrNotExist) { t.Fatalf("failed application unexpectedly wrote a local config file: %v", statErr) }
 }
