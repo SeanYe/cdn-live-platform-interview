@@ -52,6 +52,7 @@
 - [第一百零八课：GSLB BGP 路由控制器工程化：GoBGP/FRR 接入、状态对账与安全执行](lesson-108-gslb-bgp-controller-engineering-gobgp-frr-reconciliation.md)：深入 GoBGP gRPC 与 FRR Northbound/YANG 接入差异、Route Adapter、WatchEvent、BMP、RIB 多层状态、Reconcile、超时未知语义、多设备 Saga、Fencing、分层验证和 Go 对账实现。
 - [第一百零九课：GSLB BGP 路由系统可靠性与收敛治理：GR、LLGR、BFD 与恢复编排](lesson-109-gslb-bgp-reliability-convergence-gr-bfd-recovery.md)：深入 BGP 控制面/转发面故障域、Hold Timer/BFD/业务探测、GR/LLGR/Graceful Shutdown、EOR、Update/Advertisement Delay、路由恢复风暴、双设备与多上游冗余、端到端 RTO 和 Go 恢复门槛。
 - [第一百一十课：GSLB BGP 路由规模化运维：RIB 容量、更新扇出与性能治理](lesson-110-gslb-bgp-scale-route-processing-performance-governance.md)：深入 Prefix/Path/Peer/Policy/Churn 规模模型、UPDATE 处理链路、Update Group、策略计算、Soft Reconfiguration、Route Refresh、Enhanced Refresh、ORF、ADD-PATH、Route Reflector、FIB Pending、BMP 采集成本、Go 变更合并与 BGP 专项压测。
+- [第一百一十一课：GSLB BGP 多上游流量工程：入向/出向路径控制与运营商策略调优](lesson-111-gslb-bgp-multihoming-traffic-engineering-policy-tuning.md)：深入入向/出向路径边界、LOCAL_PREF、AS_PATH Prepend、MED、Provider Community Catalog、Standard/Large Community、Selective Advertisement、前缀粒度、真实流量归因、防振荡和 Go 策略编译。
 
 ## 学习目标
 
