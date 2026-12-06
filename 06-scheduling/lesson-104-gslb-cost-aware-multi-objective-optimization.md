@@ -435,8 +435,8 @@ type RateQuote struct {
 }
 
 func (q RateQuote) EstimateMicros(bytes int64, at time.Time) (int64, error) {
-	if bytes < 0 || q.Currency == "" || q.Unit != "GiB" ||
-		q.MicrosPerGiB < 0 || q.Version == "" ||
+	if bytes < 0 || len(q.Currency) != 3 || q.Unit != "GiB" ||
+		q.MicrosPerGiB < 0 || q.Version == "" || q.MaxAge < 0 ||
 		q.EffectiveFrom.IsZero() || q.EffectiveUntil.IsZero() ||
 		!q.EffectiveUntil.After(q.EffectiveFrom) || q.ObservedAt.IsZero() {
 		return 0, ErrInvalidQuote
@@ -453,9 +453,9 @@ func (q RateQuote) EstimateMicros(bytes int64, at time.Time) (int64, error) {
 	// Round up to the smallest currency unit to avoid undercharging
 	// in this illustrative estimator. Production rounding follows contract rules.
 	n := new(big.Int).Mul(big.NewInt(bytes), big.NewInt(q.MicrosPerGiB))
-	d := big.NewInt(bytesPerGiB)
-	n.Add(n, new(big.Int).Sub(d, big.NewInt(1)))
-	n.Div(n, d)
+	// Keep the divisor unchanged; add (divisor - 1) only to the numerator.
+	n.Add(n, big.NewInt(bytesPerGiB-1))
+	n.Div(n, big.NewInt(bytesPerGiB))
 
 	if !n.IsInt64() {
 		return 0, ErrOverflow
