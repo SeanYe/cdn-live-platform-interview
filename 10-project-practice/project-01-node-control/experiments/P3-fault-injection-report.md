@@ -1,93 +1,119 @@
 # P3 故障注入实验报告
 
-> 状态：手工实验模板。Linux CI 的真实多进程执行记录另存为 experiments/results/p3-ci/p3-multiprocess-report.md，并以 GitHub Actions Artifact 保留；本模板用于记录开发/目标环境的补充实验。
+## 1. 执行结论
 
-## 1. 实验目的
+**PASS**：2026-12-06 在 GitHub Actions Linux Runner 上完成三类真实多进程故障实验。Control Service 与 Agent 使用独立 OS 进程运行，Control 使用本地 SQLite 文件持久化。所有状态、持久化和配置失败断言均通过。
 
-验证节点管理控制面在 Agent 失联、控制服务重启、配置应用失败三种故障下的状态转换、数据持久化和灰度停止行为。
+本报告记录的是 **CI 单机多进程实验**，不是多实例 HA 或生产容量测试。开发/目标机器的手工演练仍可通过 scripts/fault-injection.sh 补充。
 
-## 2. 环境记录
+## 2. 环境与实验参数
 
 | 项目 | 实际值 |
 |---|---|
-| 执行日期（UTC） | 待填写 |
-| OS / Kernel | 待填写 |
-| Go 版本 | 待填写 |
-| Git commit | 待填写 |
-| CONTROL_URL | 待填写 |
-| SQLite 版本 / 数据库路径 | 待填写 |
-| Agent 数量及节点 ID | 待填写 |
-| HEARTBEAT_INTERVAL | 待填写 |
-| NODE_SUSPECT_AFTER / NODE_OFFLINE_AFTER | 待填写 |
-| NODE_RECOVERY_WINDOW | 待填写 |
-| NODE_SCAN_INTERVAL | 待填写 |
+| 执行日期（UTC） | 2026-12-06 |
+| OS | Ubuntu 26.04.1 LTS |
+| Architecture | linux/amd64 |
+| Go 版本 | go1.26.11 |
+| PR 分支 HEAD | b2b5d7cb23cb066ee97d503d707d070064813b10 |
+| CI merge commit | 8f8f53724945ab65eb4086f4f96ce497a9059a5d |
+| Heartbeat interval | 1s |
+| Suspect threshold | 2s |
+| Offline threshold | 4s |
+| Recovery window | 2s |
+| Recovery heartbeat gap | 3s |
+| Lifecycle scan interval | 100ms |
+| Database | CI Artifact 中的本地 SQLite control.db |
+| Agent 数量 | 2 个独立 Agent 子进程 |
 
-不要在报告中粘贴真实 Bearer token、完整配置密钥或个人/客户信息。
+CI 使用临时 loopback 端口和临时 Artifact 目录。测试凭证为运行时专用测试值，不使用生产凭证。
 
 ## 3. 实验一：Agent 失联与恢复
 
-**注入方式：**使用 SIGSTOP 暂停一个已注册 Agent；状态进入 Offline 后使用 SIGCONT 恢复。
+**注入方式：**启动真实 Agent 子进程完成注册和心跳，然后对 Agent 进程发送 SIGSTOP；状态进入 Offline 后发送 SIGCONT。
 
-| 阶段 | 预期结果 | 实际结果 / 时间戳 |
-|---|---|---|
-| 注入前 | 节点 Online，心跳正常 | 待执行 |
-| 暂停 Agent | 超过 suspect 阈值进入 Suspect | 待执行 |
-| 持续失联 | 超过 offline 阈值进入 Offline | 待执行 |
-| 恢复 Agent | 健康心跳使节点进入 Recovering | 待执行 |
-| 恢复窗口结束 | 连续健康满足阈值后回到 Online | 待执行 |
+| 阶段 | 预期结果 | 实际结果 | 耗时 |
+|---|---|---|---:|
+| Agent 注册 | 节点 Online 且收到心跳 | PASS | <1s |
+| 心跳超时 | Online → Suspect | PASS，检测到 Suspect | 3s |
+| 持续失联 | Suspect → Offline | PASS，检测到 Offline | 2s |
+| 恢复心跳 | Offline → Recovering | PASS，检测到 Recovering | <1s |
+| 恢复窗口结束 | Recovering → Online | PASS，重新 Online | 2s |
 
-观测证据：node_lifecycle_nodes、node_heartbeat_age_seconds、node_state_transitions_total、节点详情 API 与 Agent 日志。
+**结论：**真实 Agent 进程暂停后不再发送心跳，Control 的扫描器按配置阈值推进状态；恢复进程后，健康心跳触发恢复窗口并最终返回 Online。
 
-## 4. 实验二：控制服务重启
+## 4. 实验二：Control Service 重启
 
-**注入方式：**对 Control Service 发送 SIGTERM，确认 readiness 失败，再使用相同环境变量、二进制和数据库路径启动服务。
+**注入方式：**对 Control 子进程发送 SIGTERM，等待其退出；使用相同数据库路径和环境变量启动新 Control 进程。
 
 | 验证项 | 预期结果 | 实际结果 |
 |---|---|---|
-| /readyz 在停止期间 | 不可用 | 待执行 |
-| 服务重启后 /readyz | ready | 待执行 |
-| 节点注册记录 | 保留，registered_at 不变 | 待执行 |
-| applied_config_version | 保留且不倒退 | 待执行 |
-| Agent 心跳 | 重新连接并继续 | 待执行 |
-| SQLite 数据库 | 可重新打开，无需清库 | 待执行 |
+| 进程停止 | 原 Control 进程正常退出 | PASS |
+| Readiness | 新 Control /readyz 返回 200 | PASS |
+| SQLite 持久化 | registered_at 保持不变 | PASS |
+| 配置版本 | applied_config_version 不倒退 | PASS |
+| Agent 会话恢复 | 同一 Agent Session 发送更大的心跳序号并被接受 | PASS |
+| 总耗时 | 完成重启及心跳恢复 | 1s |
 
-观测证据：重启前后节点详情 JSON、服务日志、SQLite 文件及 /metrics。
+**结论：**重启前后复用同一个 SQLite 文件，节点注册数据保持；已运行的 Agent 无需重新注册即可继续发送新序号心跳。
 
 ## 5. 实验三：配置应用失败
 
-**注入方式：**使用专用测试 Agent，并设置 AGENT_FAULT_CONFIG_WRITE=1。该开关默认关闭，只在完成配置校验、进入本地配置写入步骤时返回可控错误；Agent 应正常启动、注册、拉取快照，再上报 Rejected，控制面应将 rollout 标记为 Failed。
+**注入方式：**启动第二个真实 Agent 子进程，显式设置默认关闭的 AGENT_FAULT_CONFIG_WRITE=1。该开关只在配置校验后、本地配置写入边界注入可控错误，不影响 Agent 启动、注册和心跳。随后创建并校验有效配置快照，再发布给该节点。
 
 | 验证项 | 预期结果 | 实际结果 |
 |---|---|---|
-| Agent 本地原子替换 | 失败，旧生效配置不被覆盖 | 待执行 |
-| 应用回执 | Rejected，错误码 local_apply_failed | 待执行 |
-| rollout 状态 | Failed | 待执行 |
-| 后续批次 | 不再分配 | 待执行 |
-| 指标 | node_config_apply_total{result="rejected"} 增加 | 待执行 |
+| Agent 注册和心跳 | 正常 Online | PASS |
+| 本地配置写入 | 注入可控失败 | PASS |
+| 应用回执 | Rejected | PASS |
+| Rollout | Failed，停止后续批次 | PASS |
+| desired/applied version | 不得推进 | PASS，均保持 0 |
+| Rejected 计数 | 1 | PASS |
+| Prometheus 指标 | node_config_apply_total{result="rejected"} 增加 | PASS |
+| 实验耗时 | 从创建发布到检测 rollout Failed | 1s |
 
-观测证据：rollout 查询 API、应用 attempt 记录、Agent 日志和 /metrics。
+**结论：**Agent 的失败回执被控制面持久化，rollout 进入 Failed；节点的期望版本回退到已应用版本，Agent 未将失败版本视为已生效。Agent 单元测试另验证该注入的回执错误码为 local_apply_failed，并确认本地 applied version 不前进。
 
-## 6. 执行记录
+## 6. CI 执行摘要
 
-保存 scripts/fault-injection.sh 输出的 log 文件，并记录每次实验使用的 commit、环境阈值和节点状态时间线。
+| 阶段 | 结果 | 耗时 |
+|---|---|---:|
+| 构建 Control / Agent 二进制 | PASS | 1s |
+| Control 启动 | PASS | <1s |
+| Agent 注册和首个心跳 | PASS | <1s |
+| Agent → Suspect | PASS | 3s |
+| Agent → Offline | PASS | 2s |
+| Agent → Recovering | PASS | <1s |
+| Agent → Online | PASS | 2s |
+| Control 重启和 Agent 心跳恢复 | PASS | 1s |
+| 配置应用失败与 Rollout Failed | PASS | 1s |
 
-| 实验 | 脚本结果 | 日志文件 | 执行人 / 日期 |
-|---|---|---|---|
-| Agent 失联与恢复 | 待执行 | 待填写 | 待填写 |
-| 控制服务重启 | 待执行 | 待填写 | 待填写 |
-| 配置应用失败 | 待执行 | 待填写 | 待填写 |
+GitHub Actions 工作流同时通过：
+- go test -count=1 ./...
+- go test -race -count=1 ./...
+- go build ./...
+- 两个故障脚本的 bash -n
+- Grafana Dashboard JSON 校验
+- Mermaid 文档校验
 
-## 7. 结论与限制
+## 7. 可复核证据
 
-待实际执行后填写。自动化 Go 测试、SQLite 集成测试和真实多进程故障演练是不同证据，不能相互替代。本实验不证明多实例 HA、跨机房容灾或生产容量。
+- PR：https://github.com/SeanYe/cdn-live-platform-interview/pull/1
+- Linux 多进程实验工作流：https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47661037183
+- Artifact：https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47661037183/artifacts/15992456908
 
+Artifact 包含：
+- p3-multiprocess-report.md：CI 生成的执行记录
+- control.log、control-restarted.log
+- agent-loss.log、agent-config-failure.log
+- 构建出的 Control / Agent 二进制
+- 实验使用的 SQLite 数据库
 
-## 8. 自动化多进程执行记录
+Artifact 保留期截至 2027-01-05（本次配置 30 天）。
 
-CI 使用独立 Control Service 与 Agent 子进程，不通过 httptest mock 代替进程行为。执行步骤包括：
-1. 启动真实 Control/Agent 二进制并完成节点注册、心跳。
-2. SIGSTOP 一个 Agent，观察 Online → Suspect → Offline；SIGCONT 后观察 Recovering → Online。
-3. 向 Control Service 发送 SIGTERM，在相同 SQLite 文件上重新启动，检查 registered_at 和应用版本持久化，并确认现有 Agent Session 恢复。
-4. 启动启用 AGENT_FAULT_CONFIG_WRITE=1 的专用 Agent，发布有效配置，验证 Rejected 回执、rollout Failed、desired/applied 版本未前进和 rejected 指标递增。
+## 8. 已知限制
 
-自动生成报告和进程日志作为 GitHub Actions Artifact 保存。该结果只证明 Linux Runner 上单机 SQLite 拓扑的进程级行为，不代表多实例 HA 或生产容量。
+1. 实验运行在单台 Linux Runner、一个 Control 进程和本地 SQLite 上，不证明多 Control 实例并发写入、故障切换或跨机房容灾。
+2. AGENT_FAULT_CONFIG_WRITE=1 是应用层显式故障注入，用来确定性验证失败回执及 rollout 停止；不等价于真实磁盘损坏、权限异常或 I/O 故障。
+3. Agent 失联实验通过 SIGSTOP 停止进程，不模拟网络分区、丢包或 TCP 半开连接。
+4. 本实验验证的是功能状态与恢复行为，没有进行容量、吞吐、延迟分位数或长时间稳定性测试。
+5. 生产部署仍需独立评估 /metrics 暴露策略、认证、TLS、监控存储和告警阈值。
