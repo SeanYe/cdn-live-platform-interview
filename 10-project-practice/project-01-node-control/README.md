@@ -345,7 +345,7 @@ sequence 仅用于识别同一 Agent 会话内的重复/乱序心跳，不作为
 - 已实现 Online → Suspect → Offline 超时转换，以及 Offline → Recovering → Online 连续健康窗口。
 - healthy 启动/延续恢复窗口；unknown 中断窗口；unhealthy 使恢复节点回到 Offline。
 - 后台扫描器按批次处理，SQL 同时校验节点旧状态及 COALESCE(last_heartbeat_at, registered_at) <= cutoff，仅成功 CAS 后写入事件。
-- 新增 SQLite v2 migration，保留 P0 v1 数据；超时判定使用服务端接收时间，首次心跳前以注册时间作为活动起点。
+- 新增 SQLite v2/v3 migration，保留 P0 v1 数据并增加健康摘要及可选 CPU/连接数指标；超时判定使用服务端接收时间，首次心跳前以注册时间作为活动起点。
 - 新增 cmd/agent 周期心跳进程，可在本机启动多个模拟节点。
 - 验证：HTTP/API、SQLite v1→v2 升级、幂等/旧会话、状态转换、恢复窗口、unhealthy、心跳与扫描竞争；CI 执行 go test、go test -race 和 go build。
 
@@ -447,7 +447,7 @@ CI 执行上述命令。只有 CI 实际成功后，才将对应检查标为通�
 
 ## 15. P1 已交付实现与本地运行
 
-P1 在 P0 的同一工程上增量交付；现有 SQLite v1 数据启动时会自动迁移到 v2，不需要清空数据库。
+P1 在 P0 的同一工程上增量交付；现有 SQLite v1/v2 数据启动时会自动迁移到最新 schema v3，不需要清空数据库。
 
 ### 服务端阈值与默认值
 
@@ -488,6 +488,9 @@ export NODE_ISP='example-isp'
 export AGENT_VERSION='0.2.0'
 export AGENT_TOKEN='edge-001-token-at-least-32-characters'
 export AGENT_HEALTH_STATUS='healthy'
+# Optional health summary fields; CPU is a ratio in the range 0..1.
+export AGENT_CPU_UTILIZATION='0.32'
+export AGENT_ACTIVE_CONNECTIONS='120'
 
 go run ./cmd/agent
 ~~~
@@ -502,7 +505,7 @@ go run ./cmd/agent
 curl -sS -X POST 'http://127.0.0.1:8080/api/v1/nodes/edge-001/heartbeat' \
   -H 'Authorization: Bearer <edge-001-token>' \
   -H 'Content-Type: application/json' \
-  -d '{"agent_session_id":"<server-issued-session-id>","sequence":1,"agent_version":"0.2.0","applied_config_version":0,"health":{"status":"healthy"}}'
+  -d '{"agent_session_id":"<server-issued-session-id>","sequence":1,"agent_version":"0.2.0","applied_config_version":0,"health":{"status":"healthy","cpu_utilization":0.32,"active_connections":120}}'
 ~~~
 
 成功返回当前生命周期状态、服务端时间、健康状态、配置版本和心跳周期。管理员查询仍使用独立 ADMIN_TOKEN。
