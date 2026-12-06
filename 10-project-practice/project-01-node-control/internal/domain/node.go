@@ -22,6 +22,8 @@ type Node struct {
 	LastHeartbeatSequence int64      `json:"last_heartbeat_sequence"`
 	LifecycleState         string     `json:"lifecycle_state"`
 	HealthStatus           string     `json:"health_status"`
+	CPUUtilization         *float64   `json:"cpu_utilization,omitempty"`
+	ActiveConnections      *int64     `json:"active_connections,omitempty"`
 	LastHeartbeatAt        *time.Time `json:"last_heartbeat_at,omitempty"`
 	RecoveryHealthySince   *time.Time `json:"recovery_healthy_since,omitempty"`
 	RegisteredAt           time.Time  `json:"registered_at"`
