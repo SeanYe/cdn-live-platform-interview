@@ -13,6 +13,7 @@ import (
 
 	"github.com/SeanYe/cdn-live-platform-interview/10-project-practice/project-01-node-control/internal/config"
 	httpapi "github.com/SeanYe/cdn-live-platform-interview/10-project-practice/project-01-node-control/internal/httpapi"
+	"github.com/SeanYe/cdn-live-platform-interview/10-project-practice/project-01-node-control/internal/observability"
 	"github.com/SeanYe/cdn-live-platform-interview/10-project-practice/project-01-node-control/internal/repository"
 	sqliterepo "github.com/SeanYe/cdn-live-platform-interview/10-project-practice/project-01-node-control/internal/repository/sqlite"
 )
@@ -49,14 +50,14 @@ func run() error {
 
 	server := &http.Server{
 		Addr: cfg.HTTPAddr,
-		Handler: httpapi.New(repo, httpapi.Config{
+		Handler: observability.NewHandler(repo, httpapi.New(repo, httpapi.Config{
 			AgentTokens:          cfg.AgentTokens,
 			AdminToken:           cfg.AdminToken,
 			HeartbeatInterval:    cfg.HeartbeatInterval,
-			OfflineAfter:          cfg.OfflineAfter,
+			OfflineAfter:         cfg.OfflineAfter,
 			RecoveryWindow:       cfg.RecoveryWindow,
 			RecoveryHeartbeatGap: cfg.RecoveryHeartbeatGap,
-		}),
+		})),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,

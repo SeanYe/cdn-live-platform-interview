@@ -1,6 +1,6 @@
 # 项目一：Go CDN 节点管理与监控模拟
 
-> 状态：P0、P1 已实现。P1 包含心跳 API、Session/Sequence 防重放、Online/Suspect/Offline/Recovering 状态机、分页超时扫描 CAS、模拟 Agent 和并发测试。P2 配置发布/灰度、P3 可观测与故障演练仍未实现。
+> 状态：P0–P3 工程实现已交付：节点注册/查询、心跳与生命周期状态机、配置快照/灰度、Prometheus 指标、仪表盘配置、故障注入脚本和实验报告模板。三类多进程故障实验仍需在实际运行环境执行并填写结果；未将脚本或自动化测试冒充为已完成演练。
 
 ## 1. 项目目标
 
@@ -350,16 +350,15 @@ sequence 仅用于识别同一 Agent 会话内的重复/乱序心跳，不作为
 - 新增 cmd/agent 周期心跳进程，可在本机启动多个模拟节点。
 - 验证：HTTP/API、SQLite v1→v3 升级、幂等/旧会话、状态转换、恢复窗口、unhealthy、心跳与扫描竞争；CI 执行 go test、go test -race 和 go build。
 
-### P2：配置版本与灰度
-- 配置快照、Schema 校验、版本分配。
-- Agent 拉取、校验、原子应用和结果回报。
-- rollout 查询、暂停和逻辑回滚。
-- 验收：旧版本不能覆盖新版本；应用失败可见；回滚生成新版本。
+### P2：配置版本与灰度（已交付）
+- 已实现不可变快照、严格 Schema 校验、单调版本、冻结目标集合、分批 rollout、Agent 拉取/校验/原子应用和应用回执。
+- 已实现 rollout 查询、暂停、失败停止扩批和创建更高版本的回滚。
+- 自动化验证覆盖 SQLite、HTTP 与 Agent 配置应用路径。
 
-### P3：可观测与故障演练
-- 指标、结构化日志、关键仪表盘。
-- 故障注入脚本和实验报告。
-- 验收：至少完成 Agent 失联、控制服务重启、配置应用失败三类实验；报告记录环境、步骤、预期/实际和结论。
+### P3：可观测与故障演练（工程材料已交付，现场实验待执行）
+- 已实现 Prometheus exposition /metrics，覆盖节点状态/心跳年龄/健康摘要、状态转换、配置应用、rollout、API 请求量和请求耗时。
+- 已提供 Prometheus scrape 配置、Grafana dashboard JSON、三类故障注入脚本和实验报告模板。
+- **尚待现场执行：**Agent 失联与恢复、Control Service 重启、配置原子应用失败。执行结果需保存日志并填写报告；自动化测试通过不代表多进程实验已完成。
 
 ## 12. 最终交付清单
 
@@ -603,3 +602,69 @@ go build ./...
 ```
 
 以上是代码与 SQLite/HTTP/Agent 自动化测试的覆盖范围；未声称已完成多机故障演练或生产容量验证。
+
+
+## 17. P3 可观测与故障演练
+
+P3 的观测能力不引入额外 Prometheus 客户端依赖，Control Service 直接输出 Prometheus text exposition format。启动服务后访问 GET /metrics。默认 HTTP_ADDR 仅绑定 loopback，因此该端点也仅供本机 Prometheus 抓取；跨主机采集必须增加 TLS、网络访问控制和认证代理，不应直接暴露。
+
+### 指标与统计口径
+
+| 指标 | 类型 | 统计口径 / 标签 |
+|---|---|---|
+| node_lifecycle_nodes | Gauge | 当前节点数，按 lifecycle_state |
+| node_heartbeat_age_seconds | Gauge | 同状态节点最后心跳年龄的均值；不按 node_id 暴露 |
+| node_cpu_utilization_ratio | Gauge | Agent 最近一次上报 CPU 利用率的均值，按 lifecycle_state |
+| node_active_connections_sum | Gauge | 最近一次 Agent 上报的 active connections 汇总，按 lifecycle_state；Offline 节点可能是最后一次上报值 |
+| node_state_transitions_total | Counter | SQLite node_events 累计转换数，按 from_state/to_state/有限 reason |
+| node_config_apply_total | Counter | SQLite 应用 attempt 累计数，按 applied/rejected/other |
+| config_rollout_nodes | Gauge | rollout target 数量，按 rollout_status |
+| node_heartbeat_requests_total | Counter | 当前进程心跳请求结果 accepted/conflict/rejected/error |
+| control_api_requests_total | Counter | 当前进程 HTTP 请求量，按固定 method/route/status_class |
+| control_api_request_duration_seconds | Histogram | Control API Handler 处理耗时，按固定 method/route |
+
+生命周期转换、配置 attempt 和 rollout 目标统计来自 SQLite，因此 Control Service 重启后仍能从审计记录重建；HTTP 请求计数和请求耗时在进程内累计，服务重启后归零。心跳年龄和 CPU 是分状态聚合均值，不是单节点明细。当前 Agent 回执只记录控制面接收终态回执的时间，尚不能可靠度量 Agent 本地配置操作的完整耗时，因此不将回执接收时间冒充为端到端配置应用耗时。
+
+所有标签均为有限枚举或固定路由模板；不导出 node_id、region 自由文本、request ID、原始错误文本或用户输入的 reason。
+
+### Prometheus 与 Grafana
+
+- Prometheus scrape 配置：observability/prometheus.yml。若 Prometheus 运行在容器中，应把 127.0.0.1:8080 替换为宿主机可达地址。
+- Grafana 仪表盘：observability/grafana-dashboard.json。导入后选择对应 Prometheus datasource。
+- 仪表盘覆盖节点状态分布、平均心跳年龄、状态转换速率、配置应用结果、rollout 目标数及 Control API p95。
+
+### 构建与运行故障注入脚本
+
+先在项目目录构建可直接管理进程的二进制：
+
+~~~bash
+mkdir -p bin
+go build -o bin/control ./cmd/control
+go build -o bin/agent ./cmd/agent
+~~~
+
+Control Service 与 Agent 使用 P0/P1/P2 文档中相同的 ADMIN_TOKEN、AGENT_TOKENS_JSON、DATABASE_PATH、HTTP_ADDR 和节点级凭证。脚本依赖 Bash、curl、jq。
+
+Agent 失联实验：将已运行 Agent 的 PID 传给脚本，脚本 SIGSTOP 暂停心跳、轮询至 Offline，再 SIGCONT 恢复，并等待恢复窗口结束。
+
+~~~bash
+ADMIN_TOKEN="$ADMIN_TOKEN" NODE_ID=edge-001 AGENT_PID="$AGENT_PID" scripts/fault-injection.sh agent-loss
+~~~
+
+Control Service 重启实验：服务应由直接二进制启动，以便传入 CONTROL_PID；CONTROL_BIN 指向同一个二进制，当前 shell 需保留原服务所需的环境变量和数据库路径。
+
+~~~bash
+ADMIN_TOKEN="$ADMIN_TOKEN" NODE_ID=edge-001 CONTROL_PID="$CONTROL_PID" CONTROL_BIN="$PWD/bin/control" scripts/fault-injection.sh control-restart
+~~~
+
+配置应用失败实验：在 AGENT_TOKENS_JSON 中预先增加专用的 failure node token。脚本会启动一个失败测试 Agent，将 AGENT_CONFIG_PATH 指向已存在目录，随后创建有效快照并发布给该 Agent；预期原子替换失败、Agent 上报 Rejected、rollout 进入 Failed。
+
+~~~bash
+ADMIN_TOKEN="$ADMIN_TOKEN" AGENT_BIN="$PWD/bin/agent" FAILURE_AGENT_NODE_ID=edge-failure FAILURE_AGENT_TOKEN="$FAILURE_AGENT_TOKEN" scripts/fault-injection.sh config-apply-failure
+~~~
+
+脚本默认在 experiments/results/ 生成带 UTC 时间戳的日志，该目录已加入 .gitignore。失败注入进程会在脚本结束时尝试清理。
+
+### 实验报告
+
+实验记录模板位于 experiments/P3-fault-injection-report.md。当前只交付脚本和报告模板，没有执行真实多进程演练；请在目标环境运行三类脚本，保存日志并填写 OS、Go 版本、commit、配置阈值、预期/实际现象、耗时和结论，方可将对应实验标记为已验证。

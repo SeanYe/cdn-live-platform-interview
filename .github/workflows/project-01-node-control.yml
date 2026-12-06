@@ -39,3 +39,8 @@ jobs:
         run: go test -race -count=1 ./...
       - name: Build
         run: go build ./...
+
+      - name: Validate fault-injection script
+        run: bash -n scripts/fault-injection.sh
+      - name: Validate Grafana dashboard JSON
+        run: python -m json.tool observability/grafana-dashboard.json > /dev/null
