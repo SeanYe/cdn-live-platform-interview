@@ -22,6 +22,7 @@ type Config struct {
 	AgentTokens          map[string]string
 	AdminToken           string
 	HeartbeatInterval    time.Duration
+	OfflineAfter          time.Duration
 	RecoveryWindow       time.Duration
 	RecoveryHeartbeatGap time.Duration
 }
