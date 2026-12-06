@@ -39,6 +39,7 @@
 - [第九十七课：Multi-CDN 流量调度：供应商抽象、跨平台选路与故障治理](lesson-97-multi-cdn-traffic-steering-provider-abstraction-failover-cost-governance.md)：深入 Provider/Product/ServicePool 领域模型、供应商适配器与能力抽象、指标归一化、质量/容量/成本联合选路、DNS/CNAME 收敛、跨供应商故障隔离、合同成本约束、渐进迁移、安全审计与 Go 服务边界。
 - [第九十八课：GSLB 调度系统的 DNS 协议工程与权威解析服务设计](lesson-98-authoritative-dns-protocol-engineering-service-design.md)：深入 DNS 报文与 RCODE 语义、名称压缩解析、UDP/TCP、EDNS/TC、DNSSEC、Zone/SOA/负缓存、不可变快照原子发布、Go 并发模型、热点保护、安全治理与协议测试。
 - [第九十九课：DNS 缓存体系与解析链路性能治理](lesson-99-dns-cache-hierarchy-performance-governance.md)：深入客户端/递归/权威缓存层次、正负缓存、TTL 递减、RFC 8767 Serve-Stale、ECS 与 DNSSEC 缓存隔离、热点与缓存击穿、随机子域名防护、权威查询容量和真实流量收敛观测。
+- [第一百课：DNS 调度的多运营商、多地域实测与解析质量评估](lesson-100-dns-multi-isp-multi-region-measurement-quality-evaluation.md)：深入多地域/运营商探测点、递归解析器识别、缓存行为差异、DNS 答案质量、实际连接与 PoP 归因、真实用户遥测、策略效果评估和故障诊断。
 
 ## 学习目标
 
