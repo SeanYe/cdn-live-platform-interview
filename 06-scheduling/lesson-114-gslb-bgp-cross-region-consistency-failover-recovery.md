@@ -505,7 +505,7 @@ RFC 8671 增加 BMP Adj-RIB-Out 监控能力；RFC 9069 增加 Loc-RIB 监控能
 
 本示例演示一个设备侧管理 Gateway 的最小校验模型：
 
-- 命令必须带有有效的 Epoch、Commit Index 和 Revision。
+- 命令必须带有有效的 Epoch、Commit Index 和 Revision；AuthorityProof 还必须绑定具体的命令 ID、资源键、目标 Revision、Desired Hash 和该命令对应的提交索引，不能只提供一个宽泛的“当前 Leader 可写”标志。
 - 旧 Epoch 命令被拒绝。
 - 同一个 Epoch 内，旧 Revision 不能覆盖新 Revision。
 - 同一 Revision 的重复命令只有在 Idempotency Key 和 Desired Hash 一致时才被视为重复。
@@ -533,17 +533,17 @@ var (
 )
 
 type AuthorityProof struct {
-	ClusterID       string
-	LeaderID        string
-	Epoch           uint64
+	ClusterID          string
+	LeaderID           string
+	Epoch              uint64
 	CommitIndex        uint64
 	CommandCommitIndex uint64
 	CommandID          string
-	ResourceKey     string
-	Revision        uint64
-	DesiredHash     string
-	QuorumOK        bool
-	ValidUntil      time.Time
+	ResourceKey        string
+	Revision           uint64
+	DesiredHash        string
+	QuorumOK           bool
+	ValidUntil         time.Time
 }
 
 type Command struct {
