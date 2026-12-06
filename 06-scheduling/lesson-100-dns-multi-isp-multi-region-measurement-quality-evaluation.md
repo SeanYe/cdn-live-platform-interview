@@ -99,7 +99,7 @@ HTTP response / playback / business outcome
 - 递归解析器部署位置、Anycast 路由和出口位置不同。
 - 不同递归解析器缓存了不同时间获取的 RRset。
 - ECS 是否启用、前缀精度和 scope 处理不同。
-- 解析器对 TTL、预取、Serve-Stale、最小 TTL 和错误缓存的策略不同。
+- 不同解析器的 TTL 最小/最大值、预取和 Serve-Stale 策略可能不同；但解析失败缓存并非完全自由实现：RFC 9520 要求递归解析器缓存无法完成的 DNS 解析失败，缓存至少 1 秒且不得超过 5 分钟，失败缓存键和不同失败类别的具体处理可由实现定义。
 - DoH/DoT 客户端绕过系统默认 DNS，使用应用指定解析器。
 
 因此，不能只按用户 IP 推断递归解析器位置，也不能只通过权威日志中的源 IP 还原终端用户网络。
@@ -479,7 +479,8 @@ func RunBatch(
 ## 15. 参考规范与工程资料
 
 - RFC 1034 / RFC 1035：DNS 概念与报文基础。
-- RFC 2308：DNS 负缓存。
+- RFC 2308：DNS 查询负缓存（NXDOMAIN / NODATA）。
+- RFC 9520：DNS 解析失败缓存（更新 RFC 2308 / 4035 / 4697）。
 - RFC 6891：EDNS(0)。
 - RFC 7871：ECS。
 - RFC 8767：Serve-Stale。
