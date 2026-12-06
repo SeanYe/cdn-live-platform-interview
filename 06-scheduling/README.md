@@ -44,6 +44,8 @@
 - [第一百零二课：GSLB 调度系统的智能诊断与根因分析（RCA）](lesson-102-gslb-intelligent-diagnostics-root-cause-analysis.md)：深入跨层故障域、诊断拓扑、事件时间与数据质量、症状/证据/假设模型、多源信号关联、根因置信度与因果边界、LLM 辅助诊断、RCA 报告及自动处置护栏。
 - [第一百零三课：GSLB 调度系统的容量预测与智能资源规划](lesson-103-gslb-capacity-forecasting-intelligent-resource-planning.md)：深入分层需求预测、数据治理、时序模型、预测区间与滚动回测、多资源容量画像、N-1/N-k 故障承接、扩缩容提前量、版本化容量预算及预测进入调度的安全边界。
 
+- [第一百零四课：GSLB 调度系统的成本感知与多目标优化](lesson-104-gslb-cost-aware-multi-objective-optimization.md)：深入固定/边际/阶梯/峰值成本模型、流量方向与计量口径、缓存和回源成本、成本归因与账单对账、硬约束过滤、Pareto/ε-constraint/分层优化、在线成本信号治理及安全迁移。
+
 ## 学习目标
 
 能够设计从用户识别、候选节点筛选、健康状态判断、负载评分到故障切换的调度流程，并理解 DNS 调度的缓存与收敛限制。
