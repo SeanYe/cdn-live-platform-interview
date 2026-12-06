@@ -69,7 +69,24 @@ func (m *memoryRepository) Heartbeat(_ context.Context, p repository.HeartbeatPa
 	if p.ActiveConnections != nil { value := *p.ActiveConnections; n.ActiveConnections = &value }
 	if p.AgentVersion != "" { n.AgentVersion = p.AgentVersion }
 	if p.AppliedConfigVersion > n.AppliedConfigVersion { n.AppliedConfigVersion = p.AppliedConfigVersion }
-	if n.LifecycleState == domain.StateSuspect { n.LifecycleState = domain.StateOnline }
+	if n.LifecycleState == domain.StateSuspect {
+		age := time.Duration(0)
+		if n.LastHeartbeatAt != nil && !now.Before(*n.LastHeartbeatAt) {
+			age = now.Sub(*n.LastHeartbeatAt)
+		} else if n.LastHeartbeatAt == nil {
+			age = p.OfflineAfter
+		}
+		if p.OfflineAfter > 0 && age >= p.OfflineAfter {
+			if p.HealthStatus == domain.HealthUnhealthy {
+				n.LifecycleState = domain.StateOffline
+			} else {
+				n.LifecycleState = domain.StateRecovering
+				if p.HealthStatus == domain.HealthHealthy { n.RecoveryHealthySince = &now }
+			}
+		} else {
+			n.LifecycleState = domain.StateOnline
+		}
+	}
 	if n.LifecycleState == domain.StateOffline && p.HealthStatus != domain.HealthUnhealthy {
 		n.LifecycleState = domain.StateRecovering
 		if p.HealthStatus == domain.HealthHealthy { n.RecoveryHealthySince = &now }
