@@ -65,6 +65,8 @@ func (m *memoryRepository) Heartbeat(_ context.Context, p repository.HeartbeatPa
 	n.LastHeartbeatSequence = p.Sequence
 	n.LastHeartbeatAt = &now
 	n.HealthStatus = p.HealthStatus
+	if p.CPUUtilization != nil { value := *p.CPUUtilization; n.CPUUtilization = &value }
+	if p.ActiveConnections != nil { value := *p.ActiveConnections; n.ActiveConnections = &value }
 	if p.AgentVersion != "" { n.AgentVersion = p.AgentVersion }
 	if p.AppliedConfigVersion > n.AppliedConfigVersion { n.AppliedConfigVersion = p.AppliedConfigVersion }
 	if n.LifecycleState == domain.StateSuspect { n.LifecycleState = domain.StateOnline }
@@ -186,7 +188,7 @@ func TestHeartbeatEndpointRejectsStaleSequenceAndSession(t *testing.T) {
 	session, _ := registered["agent_session_id"].(string)
 
 	send := func(session string, sequence int64) *httptest.ResponseRecorder {
-		body := "{\"agent_session_id\":\"" + session + "\",\"sequence\":" + strconv.FormatInt(sequence, 10) + ",\"agent_version\":\"0.2.0\",\"applied_config_version\":7,\"health\":{\"status\":\"healthy\"}}"
+		body := "{\"agent_session_id\":\"" + session + "\",\"sequence\":" + strconv.FormatInt(sequence, 10) + ",\"agent_version\":\"0.2.0\",\"applied_config_version\":7,\"health\":{\"status\":\"healthy\",\"cpu_utilization\":0.32,\"active_connections\":120}}"
 		r := httptest.NewRequest(http.MethodPost, "/api/v1/nodes/edge-001/heartbeat", strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Authorization", "Bearer "+token)
@@ -205,8 +207,10 @@ func TestHeartbeatEndpointRejectsStaleSequenceAndSession(t *testing.T) {
 		t.Fatalf("old session response=%d %s", wrongSession.Code, wrongSession.Body.String())
 	}
 	node := repo.nodes["edge-001"]
-	if node.LastHeartbeatSequence != 1 || node.AppliedConfigVersion != 7 {
-		t.Fatalf("stale heartbeat modified node: %+v", node)
+	if node.LastHeartbeatSequence != 1 || node.AppliedConfigVersion != 7 ||
+		node.CPUUtilization == nil || *node.CPUUtilization != 0.32 ||
+		node.ActiveConnections == nil || *node.ActiveConnections != 120 {
+		t.Fatalf("heartbeat metrics were not persisted or stale heartbeat modified node: %+v", node)
 	}
 }
 
