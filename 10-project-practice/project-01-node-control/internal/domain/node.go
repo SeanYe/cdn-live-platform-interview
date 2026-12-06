@@ -7,6 +7,10 @@ const (
 	StateSuspect    = "Suspect"
 	StateOffline    = "Offline"
 	StateRecovering = "Recovering"
+
+	HealthHealthy   = "healthy"
+	HealthUnhealthy = "unhealthy"
+	HealthUnknown   = "unknown"
 )
 
 type Node struct {
@@ -17,7 +21,9 @@ type Node struct {
 	AgentSessionID         string     `json:"agent_session_id"`
 	LastHeartbeatSequence int64      `json:"last_heartbeat_sequence"`
 	LifecycleState         string     `json:"lifecycle_state"`
+	HealthStatus           string     `json:"health_status"`
 	LastHeartbeatAt        *time.Time `json:"last_heartbeat_at,omitempty"`
+	RecoveryHealthySince   *time.Time `json:"recovery_healthy_since,omitempty"`
 	RegisteredAt           time.Time  `json:"registered_at"`
 	UpdatedAt              time.Time  `json:"updated_at"`
 	DesiredConfigVersion   int64      `json:"desired_config_version"`
