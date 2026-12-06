@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"mime"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -48,7 +49,9 @@ type heartbeatRequest struct {
 }
 
 type heartbeatHealth struct {
-	Status string `json:"status"`
+	Status            string   `json:"status"`
+	CPUUtilization    *float64 `json:"cpu_utilization,omitempty"`
+	ActiveConnections *int64   `json:"active_connections,omitempty"`
 }
 
 type apiError struct {
@@ -170,13 +173,21 @@ func (h *Handler) heartbeat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_health_status", "health.status must be healthy, unhealthy or unknown")
 		return
 	}
+	if req.Health.CPUUtilization != nil && (math.IsNaN(*req.Health.CPUUtilization) || math.IsInf(*req.Health.CPUUtilization, 0) || *req.Health.CPUUtilization < 0 || *req.Health.CPUUtilization > 1) {
+		writeError(w, http.StatusBadRequest, "invalid_health_metric", "health.cpu_utilization must be between 0 and 1")
+		return
+	}
+	if req.Health.ActiveConnections != nil && *req.Health.ActiveConnections < 0 {
+		writeError(w, http.StatusBadRequest, "invalid_health_metric", "health.active_connections must be non-negative")
+		return
+	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 	result, err := h.repo.Heartbeat(ctx, repository.HeartbeatParams{
 		NodeID: nodeID, SessionID: req.SessionID, Sequence: req.Sequence,
 		AgentVersion: strings.TrimSpace(req.AgentVersion), AppliedConfigVersion: req.AppliedConfigVersion,
-		HealthStatus: req.Health.Status, Now: time.Now().UTC(),
+		HealthStatus: req.Health.Status, CPUUtilization: req.Health.CPUUtilization, ActiveConnections: req.Health.ActiveConnections, Now: time.Now().UTC(),
 		RecoveryWindow: h.cfg.RecoveryWindow, RecoveryHeartbeatGap: h.cfg.RecoveryHeartbeatGap,
 	})
 	if err != nil {
