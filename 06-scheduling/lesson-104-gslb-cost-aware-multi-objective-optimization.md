@@ -404,7 +404,7 @@ C_{user\_egress,i}
 
 在线成本计算应与调度主流程解耦，避免每次请求同步调用外部账单系统。费率应由控制面校验、版本化并发布为不可变快照，数据面读取本地快照完成轻量估算。
 
-以下示例只处理**单一固定费率、按 GiB 计价**的报价校验与整数金额估算，不实现合同阶梯、95th percentile、折扣、最低消费或账单核算。金额用最小货币单位的整数表示，使用大整数中间计算避免乘法溢出；复杂合同应由独立计费模型实现。
+以下示例只处理**单一固定费率、按 GiB 计价**的报价校验与整数金额估算，不实现合同阶梯、95th percentile、折扣、最低消费或账单核算。示例金额用微单位（主币单位的 10⁻⁶）整数表示，使用大整数中间计算避免乘法溢出；真实结算应按币种精度和合同舍入规则处理，复杂合同由独立计费模型实现。
 
 ~~~go
 package cost
@@ -426,7 +426,7 @@ var (
 type RateQuote struct {
 	Currency       string
 	Unit           string // only "GiB" is supported by this example
-	MicrosPerGiB   int64  // one millionth of the major currency unit
+	MicrosPerGiB   int64  // one millionth of the major currency unit; validate currency metadata upstream
 	EffectiveFrom  time.Time
 	EffectiveUntil time.Time
 	ObservedAt     time.Time
@@ -450,7 +450,7 @@ func (q RateQuote) EstimateMicros(bytes int64, at time.Time) (int64, error) {
 		return 0, ErrQuoteExpired
 	}
 
-	// Round up to the smallest currency unit to avoid undercharging
+	// Round up to one micro-unit to avoid underestimating this illustrative amount.
 	// in this illustrative estimator. Production rounding follows contract rules.
 	n := new(big.Int).Mul(big.NewInt(bytes), big.NewInt(q.MicrosPerGiB))
 	// Keep the divisor unchanged; add (divisor - 1) only to the numerator.
