@@ -18,7 +18,7 @@
 | HTTP / QUIC | 未开始 | 0 | — | |
 | Go GMP / 并发 | 未开始 | 0 | — | |
 | Go 网络编程 | 未开始 | 0 | — | |
-| Linux IO / Epoll | 未开始 | 0 | — | |
+| 网络 IO / Socket / Epoll | 未开始 | 0 | — | 阻塞/非阻塞、IO 多路复用、LT/ET、Reactor 与 Go netpoll 边界 |
 | Linux 进程与资源治理 | 未开始 | 0 | — | fork/exec/wait、信号、FD、RLIMIT、cgroup 与 OOM |
 | Linux 主机性能诊断实战 | 未开始 | 0 | — | CPU/PSI、cgroup、RSS/Page Cache/Slab、Buddy、存储 IO、网络丢包与统一时间线 |
 | Linux 线上故障案例与综合模拟面试 | 未开始 | 0 | — | 影响界定、时间线、假设树、CPU/内存/IO/网络证据链、灰度回滚与综合表达 |
