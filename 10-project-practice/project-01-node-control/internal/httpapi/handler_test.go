@@ -3,12 +3,10 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/SeanYe/cdn-live-platform-interview/10-project-practice/project-01-node-control/internal/domain"
 	"github.com/SeanYe/cdn-live-platform-interview/10-project-practice/project-01-node-control/internal/repository"
@@ -124,5 +122,3 @@ func TestHealthAndReadiness(t *testing.T) {
 }
 
 var _ repository.Repository = (*memoryRepository)(nil)
-var _ = errors.Is
-var _ = time.Second
