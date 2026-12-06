@@ -590,9 +590,10 @@ func NewGateway(clusterID string) *Gateway {
 	}
 }
 
-// Accept returns applied=false for an already satisfied logical command.
-// Production must persist epoch, resource revision and command record atomically.
-func (g *Gateway) Accept(proof AuthorityProof, cmd Command, now time.Time) (applied bool, err error) {
+// Accept returns newlyAccepted=true when a new command passes the fence.
+// It does not mean the device has applied the command.
+// Production must persist the epoch and command record atomically.
+func (g *Gateway) Accept(proof AuthorityProof, cmd Command, now time.Time) (newlyAccepted bool, err error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
@@ -722,9 +723,9 @@ func TestAcceptCurrentCommand(t *testing.T) {
 	now := time.Now()
 	proof, cmd := fixture(now)
 	g := NewGateway("bgp-control-prod")
-	applied, err := g.Accept(proof, cmd, now)
-	if err != nil || !applied {
-		t.Fatalf("want newly applied command, applied=%v err=%v", applied, err)
+	newlyAccepted, err := g.Accept(proof, cmd, now)
+	if err != nil || !newlyAccepted {
+		t.Fatalf("want newly applied command, newlyAccepted=%v err=%v", newlyAccepted, err)
 	}
 	s := g.Snapshot()
 	resource := s.Resources[cmd.ResourceKey]
@@ -782,11 +783,11 @@ func TestSameIdempotencyKeyIsSafeRetry(t *testing.T) {
 	now := time.Now()
 	proof, cmd := fixture(now)
 	g := NewGateway("bgp-control-prod")
-	if applied, err := g.Accept(proof, cmd, now); err != nil || !applied {
-		t.Fatalf("first apply failed: applied=%v err=%v", applied, err)
+	if newlyAccepted, err := g.Accept(proof, cmd, now); err != nil || !applied {
+		t.Fatalf("first apply failed: newlyAccepted=%v err=%v", newlyAccepted, err)
 	}
-	if applied, err := g.Accept(proof, cmd, now); err != nil || applied {
-		t.Fatalf("retry should be recognized without reapplying: applied=%v err=%v", applied, err)
+	if newlyAccepted, err := g.Accept(proof, cmd, now); err != nil || applied {
+		t.Fatalf("retry should be recognized without reapplying: newlyAccepted=%v err=%v", newlyAccepted, err)
 	}
 }
 
@@ -885,8 +886,8 @@ func TestRevisionIsScopedPerResource(t *testing.T) {
 	otherProof.Revision = other.Revision
 	otherProof.DesiredHash = other.DesiredHash
 	applied, err := g.Accept(otherProof, other, now)
-	if err != nil || !applied {
-		t.Fatalf("resource-local revision was incorrectly blocked: applied=%v err=%v", applied, err)
+	if err != nil || !newlyAccepted {
+		t.Fatalf("resource-local revision was incorrectly blocked: newlyAccepted=%v err=%v", newlyAccepted, err)
 	}
 }
 
@@ -897,6 +898,7 @@ func TestRevisionIsScopedPerResource(t *testing.T) {
 - AuthorityProof 在示例中是传入的值；生产必须由受信任的共识/权威服务提供，并验证签名或安全通道身份。
 - QuorumOK 不能由普通 API 调用方自行填写；应来自当前权威提交路径对提交索引和任期的证明。
 - GatewayState 仅在内存中，进程重启会丢失状态；生产必须使用持久化、原子条件写入。
+- Accept 返回 newlyAccepted 只表示门禁登记了新命令，不表示设备已执行。Accepted 记录之后还需要持久化 Dispatch Queue、设备回执与读回状态；Worker 在接管后根据当前 Epoch 对未完成命令重新授权或作废。
 - MaxEpoch 的更新必须与 Accepted Command/Outbox 记录在同一事务边界，不能先更新一个缓存再异步写另一张表。
 - 该示例只防止受控 Gateway 接口上的旧命令；设备管理面必须禁止绕开该 Gateway 的写入。
 - Device Gateway 接受命令之后仍需要调用 Adapter、读取配置/RIB 并进入 Reconcile；Accept 成功不代表设备已安装路由。
