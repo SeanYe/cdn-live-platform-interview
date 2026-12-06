@@ -75,6 +75,9 @@ func New(repo repository.Repository, cfg Config) http.Handler {
 	if cfg.HeartbeatInterval <= 0 {
 		cfg.HeartbeatInterval = 5 * time.Second
 	}
+	if cfg.OfflineAfter <= 0 {
+		cfg.OfflineAfter = 6 * cfg.HeartbeatInterval
+	}
 	if cfg.RecoveryWindow <= 0 {
 		cfg.RecoveryWindow = 20 * time.Second
 	}
@@ -188,7 +191,7 @@ func (h *Handler) heartbeat(w http.ResponseWriter, r *http.Request) {
 	result, err := h.repo.Heartbeat(ctx, repository.HeartbeatParams{
 		NodeID: nodeID, SessionID: req.SessionID, Sequence: req.Sequence,
 		AgentVersion: strings.TrimSpace(req.AgentVersion), AppliedConfigVersion: req.AppliedConfigVersion,
-		HealthStatus: req.Health.Status, CPUUtilization: req.Health.CPUUtilization, ActiveConnections: req.Health.ActiveConnections, Now: time.Now().UTC(),
+		HealthStatus: req.Health.Status, CPUUtilization: req.Health.CPUUtilization, ActiveConnections: req.Health.ActiveConnections, Now: time.Now().UTC(), OfflineAfter: h.cfg.OfflineAfter,
 		RecoveryWindow: h.cfg.RecoveryWindow, RecoveryHeartbeatGap: h.cfg.RecoveryHeartbeatGap,
 	})
 	if err != nil {
