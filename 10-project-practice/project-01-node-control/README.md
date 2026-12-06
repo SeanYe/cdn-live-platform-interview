@@ -345,9 +345,9 @@ sequence 仅用于识别同一 Agent 会话内的重复/乱序心跳，不作为
 - 已实现 Online → Suspect → Offline 超时转换，以及 Offline → Recovering → Online 连续健康窗口。
 - healthy 启动/延续恢复窗口；unknown 中断窗口；unhealthy 使恢复节点回到 Offline。
 - 后台扫描器按批次处理，SQL 同时校验节点旧状态及 COALESCE(last_heartbeat_at, registered_at) <= cutoff，仅成功 CAS 后写入事件。
-- 新增 SQLite v2/v3 migration，保留 P0 v1 数据并增加健康摘要及可选 CPU/连接数指标；超时判定使用服务端接收时间，首次心跳前以注册时间作为活动起点。
+- 新增 SQLite v2/v3 migration，保留 P0 v1 数据并增加健康摘要及可选 CPU/连接数指标；会话轮换清空旧进程指标。超时判定使用服务端接收时间；当前 Session 的首条心跳到达前，以该 Session 对应 registration_requests.created_at 作为活动起点，避免沿用首次注册时间误判重启节点。
 - 新增 cmd/agent 周期心跳进程，可在本机启动多个模拟节点。
-- 验证：HTTP/API、SQLite v1→v2 升级、幂等/旧会话、状态转换、恢复窗口、unhealthy、心跳与扫描竞争；CI 执行 go test、go test -race 和 go build。
+- 验证：HTTP/API、SQLite v1→v3 升级、幂等/旧会话、状态转换、恢复窗口、unhealthy、心跳与扫描竞争；CI 执行 go test、go test -race 和 go build。
 
 ### P2：配置版本与灰度
 - 配置快照、Schema 校验、版本分配。
@@ -518,4 +518,4 @@ go test -race -count=1 ./...
 go build ./...
 ~~~
 
-SQLite 集成测试覆盖从 v1 升级到 v2、重复/旧会话拒绝、序号单调性、Online/Suspect/Offline/Recovering 转换、unknown/unhealthy 恢复行为，以及心跳与扫描器竞争。并发测试运行在单机 SQLite 实现范围内，不声称验证了多控制服务实例的高可用。
+SQLite 集成测试覆盖从 v1 升级到 v3、重复/旧会话拒绝、序号单调性、Online/Suspect/Offline/Recovering 转换、unknown/unhealthy 恢复行为，以及心跳与扫描器竞争。并发测试运行在单机 SQLite 实现范围内，不声称验证了多控制服务实例的高可用。
