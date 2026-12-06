@@ -37,6 +37,8 @@ type HeartbeatParams struct {
 	AgentVersion         string
 	AppliedConfigVersion int64
 	HealthStatus         string
+	CPUUtilization       *float64
+	ActiveConnections    *int64
 	Now                  time.Time
 	RecoveryWindow       time.Duration
 	RecoveryHeartbeatGap time.Duration
