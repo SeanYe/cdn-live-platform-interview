@@ -144,6 +144,8 @@ Helper 侧保留的 stale route 不能被当作普通新鲜路由。路由会被
 
 ### 5.3 GR 不应保护转发已经失效的节点
 
+RFC 9494 的 LLGR Capability 依赖同一邻接上的 GR Capability；如果未同时通告 GR Capability，接收方必须忽略 LLGR Capability。LLGR 可按 AFI/SAFI 独立给出 Long-Lived Stale Time，不应把它建模成脱离 GR 协商的第二个独立开关。
+
 如果重启方的数据面也停止转发，Helper 仍保留 stale route 就可能把用户流量继续送往故障节点。
 
 因此：
@@ -492,11 +494,14 @@ func Decide(in RecoveryInput) RecoveryDecision {
         return RecoveryDecision{Reason: "forwarding_evidence_unknown"}
     }
 
-    if in.RestartKind == RestartControlPlaneOnly &&
-        (in.Peer.GRNegotiated || in.Peer.LLGRNegotiated) {
+    if in.RestartKind == RestartControlPlaneOnly && in.Peer.GRNegotiated {
+        reason := "control_plane_restart_and_forwarding_remains_healthy"
+        if in.Peer.LLGRNegotiated {
+            reason = "control_plane_restart_gr_and_llgr_capabilities_negotiated"
+        }
         return RecoveryDecision{
             KeepStaleRoute: true,
-            Reason:         "control_plane_restart_and_forwarding_remains_healthy",
+            Reason:         reason,
         }
     }
 
