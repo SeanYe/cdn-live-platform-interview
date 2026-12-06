@@ -198,8 +198,8 @@ func (s *Store) Heartbeat(ctx context.Context, p repository.HeartbeatParams) (re
 	if p.Sequence <= 0 {
 		return repository.HeartbeatResult{}, fmt.Errorf("heartbeat sequence must be positive")
 	}
-	if p.RecoveryWindow <= 0 || p.RecoveryHeartbeatGap <= 0 {
-		return repository.HeartbeatResult{}, fmt.Errorf("recovery durations must be positive")
+	if p.OfflineAfter <= 0 || p.RecoveryWindow <= 0 || p.RecoveryHeartbeatGap <= 0 {
+		return repository.HeartbeatResult{}, fmt.Errorf("offline and recovery durations must be positive")
 	}
 	now := p.Now.UTC()
 	if now.IsZero() {
@@ -213,13 +213,15 @@ func (s *Store) Heartbeat(ctx context.Context, p repository.HeartbeatParams) (re
 	}
 	defer tx.Rollback()
 
-	var currentSession, state, previousHealth string
+	var currentSession, state string
 	var lastSequence int64
 	var lastHeartbeat, recoverySince sql.NullString
+	var sessionCreatedAt string
 	err = tx.QueryRowContext(ctx, `SELECT agent_session_id,lifecycle_state,last_heartbeat_sequence,
-		last_heartbeat_at,recovery_healthy_since,health_status
+		last_heartbeat_at,recovery_healthy_since,
+		(SELECT created_at FROM registration_requests WHERE session_id=nodes.agent_session_id)
 		FROM nodes WHERE node_id=?`, p.NodeID).Scan(
-		&currentSession, &state, &lastSequence, &lastHeartbeat, &recoverySince, &previousHealth,
+		&currentSession, &state, &lastSequence, &lastHeartbeat, &recoverySince, &sessionCreatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return repository.HeartbeatResult{}, repository.ErrNotFound
@@ -244,8 +246,35 @@ func (s *Store) Heartbeat(ctx context.Context, p repository.HeartbeatParams) (re
 	case domain.StateOnline:
 		// A valid heartbeat refreshes liveness but does not override health policy.
 	case domain.StateSuspect:
-		nextState = domain.StateOnline
-		reason = "heartbeat_recovered_before_offline"
+		lastActivity := time.Time{}
+		if lastHeartbeat.Valid {
+			lastActivity, err = time.Parse(time.RFC3339Nano, lastHeartbeat.String)
+			if err != nil {
+				return repository.HeartbeatResult{}, fmt.Errorf("parse suspect node last heartbeat: %w", err)
+			}
+		} else {
+			lastActivity, err = time.Parse(time.RFC3339Nano, sessionCreatedAt)
+			if err != nil {
+				return repository.HeartbeatResult{}, fmt.Errorf("parse current session registration time: %w", err)
+			}
+		}
+		if !now.Before(lastActivity) && now.Sub(lastActivity) >= p.OfflineAfter {
+			if p.HealthStatus == domain.HealthUnhealthy {
+				nextState = domain.StateOffline
+				nextRecoverySince = nil
+			} else {
+				nextState = domain.StateRecovering
+				if p.HealthStatus == domain.HealthHealthy {
+					nextRecoverySince = nowText
+				} else {
+					nextRecoverySince = nil
+				}
+			}
+			reason = "heartbeat_after_offline_threshold"
+		} else {
+			nextState = domain.StateOnline
+			reason = "heartbeat_recovered_before_offline"
+		}
 	case domain.StateOffline:
 		if p.HealthStatus == domain.HealthUnhealthy {
 			nextState = domain.StateOffline
