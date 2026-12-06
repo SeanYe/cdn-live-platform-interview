@@ -143,6 +143,7 @@ HTTP response / playback / business outcome
 - DNSSEC 验证相关结果（按测试域和解析器能力选择）。
 - 不同递归解析器之间的答案差异。
 - 解析超时、SERVFAIL、REFUSED 和格式异常。
+- 解析失败缓存命中及失败类别（若 resolver 提供遥测）；仅凭客户端收到 SERVFAIL 不能反推出递归器内部缓存键或是否命中失败缓存。
 
 ### 5.2 采样策略
 
