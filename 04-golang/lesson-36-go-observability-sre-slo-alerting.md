@@ -13,6 +13,8 @@
 
 本课关注服务级和分布式系统级可观测性；Go runtime、pprof、trace 和 runtime/metrics 的底层诊断已在前序课程介绍，这里不重复展开。
 
+**课程边界：**本课主责 Go 服务侧埋点、Prometheus 指标建模/PromQL、OpenTelemetry SDK 接入、服务 SLI/SLO、告警和事件响应；跨系统 Collector/Agent 部署、遥测缓冲与存储管道、数据 Schema 治理和平台级多租户成本控制见 [监控第七十七课](../07-monitoring/lesson-77-observability-platform-architecture.md)。Go Runtime 的 pprof、execution trace 和 runtime/metrics 底层诊断仍由第二十九课负责。业务模块只定义其服务/业务指标，不各自重复建设一套遥测平台。
+
 ## 二、可观测性三支柱
 
 ### 2.1 Metrics、Logs、Traces 的职责
