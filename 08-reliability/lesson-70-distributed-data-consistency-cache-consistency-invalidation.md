@@ -102,6 +102,8 @@ end
 redis.call('HSET', KEYS[1], 'version', ARGV[1], 'value', ARGV[2])
 redis.call('EXPIRE', KEYS[1], tonumber(ARGV[3]))
 return 1
+
+该 Lua 片段为简化示例，`tonumber` 比较只适用于版本值处于 Lua number 可精确表示的整数范围内（常见 double 精度下不超过 2^53）。若版本使用完整的 uint64 / 64 位序列号，不要直接转成浮点数比较；可采用固定宽度、零填充的十进制字符串并进行字典序比较，或使用明确的高低位编码比较。还应定义相同版本的语义：重复事件可以幂等接受，但相同版本对应不同 payload 时应报告冲突，不能让后到数据无条件覆盖先到数据。
 ~~~
 
 关键点：
