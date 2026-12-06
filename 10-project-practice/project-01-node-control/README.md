@@ -169,8 +169,9 @@ SQLite 工程约束：启用外键约束；开发环境可启用 WAL，并设置
 stateDiagram-v2
   [*] --> Online: 注册成功
   Online --> Suspect: heartbeat age > T_suspect
-  Suspect --> Online: 心跳恢复且未达到离线阈值
-  Suspect --> Offline: heartbeat age > T_offline
+  Suspect --> Online: 心跳恢复且 heartbeat age < T_offline
+  Suspect --> Recovering: 心跳到达但 heartbeat age >= T_offline，health 非 unhealthy
+  Suspect --> Offline: 扫描超时或迟到心跳 health=unhealthy
   Offline --> Recovering: 收到有效心跳
   Recovering --> Online: 连续健康窗口满足
   Recovering --> Offline: 再次超时或健康检查失败
@@ -179,11 +180,11 @@ stateDiagram-v2
 实现约束：
 - T_offline 必须大于 T_suspect；另定义 T_recover（连续健康窗口）和 T_recover_heartbeat_gap（恢复期间允许的最大心跳间隔），所有参数可配置并在启动时校验。
 - 所有判定使用控制服务的接收时间，不信任 Agent 本地时钟作为超时依据。
-- 只有当前 agent_session_id 且序号严格大于 last_heartbeat_sequence 的心跳才是有效心跳；重复/乱序/旧会话请求不得刷新心跳时间。
+- 只有当前 agent_session_id 且序号严格大于 last_heartbeat_sequence 的心跳才是有效心跳；重复/乱序/旧会话请求不得刷新心跳时间。Suspect 节点收到心跳时也要重新检查服务端接收时间：若已达到 T_offline，不能因为扫描器尚未执行就直接恢复 Online，而应按 health 状态进入 Recovering 或 Offline。
 - 节点从 Offline 收到有效心跳时进入 Recovering；health.status 只允许 healthy、unhealthy、unknown。只有 healthy 的有效心跳才启动或延续 recovery_healthy_since；unknown 会中断连续健康窗口，unhealthy 使节点回到 Offline。若本次心跳与上次心跳的服务端接收间隔超过 T_recover_heartbeat_gap，则从本次 healthy 心跳重新开始窗口，不能沿用旧起点。满足 `now - recovery_healthy_since >= T_recover`，且最近心跳未超过 T_recover_heartbeat_gap，才转为 Online。
 - 状态转换需要在数据库事务内进行，并记录 from/to/reason。
 - 后台扫描器应分页处理，避免一次扫描锁住全部节点。
-- 扫描器更新状态时，SQL 条件必须同时校验 node_id、观察到的 lifecycle_state 和 `last_heartbeat_at <= cutoff`；只有受影响行数为 1 才写入对应状态事件。这样并发心跳刷新时间后，旧扫描结果不会把节点误判为离线。
+- 扫描器更新状态时，SQL 条件必须同时校验 node_id、观察到的 lifecycle_state 和活动时间 cutoff；活动时间优先取 `last_heartbeat_at`，当前 Session 尚无心跳时回退到该 Session 的 `registration_requests.created_at`，最后才回退到 `registered_at`。只有受影响行数为 1 才写入对应状态事件。这样既不会让重启后的新 Session 沿用节点历史首次注册时间，也不会让并发心跳被旧扫描结果覆盖。
 - 心跳事务应原子更新序号、接收时间、恢复窗口字段和必要状态转换。与扫描器使用同一数据库事务/条件更新约束。
 - 进程重启后从持久化状态、当前会话和 last_heartbeat_at 重新计算，不依赖内存定时器状态。
 
