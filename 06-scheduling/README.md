@@ -50,6 +50,7 @@
 - [第一百零六课：GSLB Anycast 与 BGP 路由层流量调度](lesson-106-gslb-anycast-bgp-routing-traffic-steering.md)：深入 Anycast catchment、DNS GSLB 与路由层协同、服务健康联动宣告、前缀覆盖与 RPKI/ROA、BGP 属性和上游社区、维护排空、故障收敛、N-1 容量承接及路由可观测性。
 - [第一百零七课：GSLB BGP 路由泄漏、前缀劫持与路由安全治理](lesson-107-gslb-bgp-route-leak-hijack-security-governance.md)：深入 Origin Hijack、Route Leak、more-specific 异常、Prefix/Origin/Max Length 授权、ROA/ROV/IRR、BGP Role/OTC、ASPA/BGPsec 能力边界、Import/Export 过滤、多视角路由监控、事件处置和 Go 发布授权校验。
 - [第一百零八课：GSLB BGP 路由控制器工程化：GoBGP/FRR 接入、状态对账与安全执行](lesson-108-gslb-bgp-controller-engineering-gobgp-frr-reconciliation.md)：深入 GoBGP gRPC 与 FRR Northbound/YANG 接入差异、Route Adapter、WatchEvent、BMP、RIB 多层状态、Reconcile、超时未知语义、多设备 Saga、Fencing、分层验证和 Go 对账实现。
+- [第一百零九课：GSLB BGP 路由系统可靠性与收敛治理：GR、LLGR、BFD 与恢复编排](lesson-109-gslb-bgp-reliability-convergence-gr-bfd-recovery.md)：深入 BGP 控制面/转发面故障域、Hold Timer/BFD/业务探测、GR/LLGR/Graceful Shutdown、EOR、Update/Advertisement Delay、路由恢复风暴、双设备与多上游冗余、端到端 RTO 和 Go 恢复门槛。
 
 ## 学习目标
 
