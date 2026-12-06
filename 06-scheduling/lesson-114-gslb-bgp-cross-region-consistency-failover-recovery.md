@@ -905,8 +905,10 @@ func TestRejectSameRevisionDifferentTarget(t *testing.T) {
 	conflict.ID = "cmd-conflict"
 	conflict.IdempotencyKey = "policy-a/rev-72-conflict"
 	conflict.DesiredHash = "sha256:different"
+	conflict.CommitIndex = 8800
 	conflictReceipt := receipt
 	conflictReceipt.CommandID = conflict.ID
+	conflictReceipt.CommitIndex = conflict.CommitIndex
 	conflictReceipt.DesiredHash = conflict.DesiredHash
 	if _, err := g.Accept(proof, conflictReceipt, conflict, now); !errors.Is(err, ErrConflictingReplay) {
 		t.Fatalf("want ErrConflictingReplay, got %v", err)
@@ -1016,6 +1018,8 @@ func TestRevisionIsScopedPerResource(t *testing.T) {
 - GatewayState 仅在内存中，进程重启会丢失状态；生产必须使用持久化、原子条件写入。
 - Accept 返回 newlyAccepted 只表示门禁登记了新命令，不表示设备已执行。Accepted 记录之后还需要持久化 Dispatch Queue、设备回执与读回状态；Worker 在接管后根据当前 Epoch 对未完成命令重新授权或作废。
 - MaxEpoch 的更新必须与 Accepted Command/Outbox 记录在同一事务边界，不能先更新一个缓存再异步写另一张表。
+- 新 Leader 必须先独立持久化 AdvanceEpoch 屏障，再开放命令入口；不能把“第一条业务命令顺带更新 Epoch”作为接管屏障。若命令随后因资源 Revision 过旧而被拒绝，Epoch 屏障仍必须保持有效。
+- AcceptedByKey 只负责门禁幂等记录，不替代 READY/DISPATCHED/UNKNOWN 的持久化派发状态。新 Leader 接管未完成 Outbox 时，应以新 Epoch 建立新的执行尝试，并根据设备读回与原始 Desired Revision 决定继续、补偿或作废。
 - 该示例只防止受控 Gateway 接口上的旧命令；设备管理面必须禁止绕开该 Gateway 的写入。
 - Device Gateway 接受命令之后仍需要调用 Adapter、读取配置/RIB 并进入 Reconcile；Accept 成功不代表设备已安装路由。
 - 在多个 Policy Key 共用物理设备配置对象时，需要额外的设备级事务锁和合并计划。
