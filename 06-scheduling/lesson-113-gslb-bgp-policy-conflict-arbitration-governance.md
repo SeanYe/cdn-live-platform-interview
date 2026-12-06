@@ -692,9 +692,15 @@ func validate(c Claim, now time.Time) string {
 
 func actionKey(c Claim) string { return c.Action + "\x00" + c.Value }
 
-func keyString(k ScopeKey) string {
-	return k.Service + "|" + k.Prefix + "|" + k.AFI + "|" + k.Direction + "|" +
-		k.Provider + "|" + k.Peer + "|" + k.PoP + "|" + k.Stage
+func lessScope(a, b ScopeKey) bool {
+	left := [...]string{a.Service, a.Prefix, a.AFI, a.Direction, a.Provider, a.Peer, a.PoP, a.Stage}
+	right := [...]string{b.Service, b.Prefix, b.AFI, b.Direction, b.Provider, b.Peer, b.PoP, b.Stage}
+	for i := range left {
+		if left[i] != right[i] {
+			return left[i] < right[i]
+		}
+	}
+	return false
 }
 
 func Arbitrate(claims []Claim, now time.Time) Result {
@@ -754,7 +760,7 @@ func Arbitrate(claims []Claim, now time.Time) Result {
 		})
 	}
 	sort.Slice(result.Resolutions, func(i, j int) bool {
-		return keyString(result.Resolutions[i].Key) < keyString(result.Resolutions[j].Key)
+		return lessScope(result.Resolutions[i].Key, result.Resolutions[j].Key)
 	})
 	sort.Slice(result.Rejected, func(i, j int) bool {
 		if result.Rejected[i].ClaimID == result.Rejected[j].ClaimID {
