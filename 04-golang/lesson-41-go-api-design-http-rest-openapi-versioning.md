@@ -441,6 +441,9 @@ PUT 通常表示完整替换目标资源，PATCH 表示按补丁语义局部修�
 - [OpenAPI Specification](https://spec.openapis.org/oas/latest.html)
 - [Google API Design Guide](https://cloud.google.com/apis/design)
 - [Go net/http](https://pkg.go.dev/net/http)
+- [Go 1.27 Release Notes：encoding/json/v2](https://go.dev/doc/go1.27)
+- [encoding/json/v2](https://pkg.go.dev/encoding/json/v2)
+- [encoding/json/jsontext](https://pkg.go.dev/encoding/json/jsontext)
 - [OWASP API Security Top 10](https://owasp.org/www-project-api-security/)
 
 ---
