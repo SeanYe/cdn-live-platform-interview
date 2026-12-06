@@ -4,6 +4,16 @@
 >
 > 版本边界：示例以现代 Go 的 \`net/http\`、\`context\`、\`sync\` 等标准库为基础。具体 API 行为和默认值以目标 Go 版本文档为准。示例是设计骨架，不等同于完整生产实现。
 
+## 本课职责边界
+
+本课主责是 **Go 网络服务中的容量建模与应用层实现**：HTTP/TCP 连接生命周期、Transport 连接池、Context/Deadline、goroutine 与 worker 并发、有界队列、Go 侧过载入口、压测和性能诊断。
+
+与相邻课程的分工：
+- Little's Law、单机资源预算、开环/闭环压测与容量拐点的完整建模见 [Linux 第六十二课](../05-linux/lesson-62-go-java-capacity-modeling-load-testing.md)；本课把这些模型应用到 Go 服务和连接资源。
+- 限流算法、集群配额、负载削减、背压判据与跨服务过载保护的通用设计见 [稳定性第六十三课](../08-reliability/lesson-63-overload-protection-rate-limiting-backpressure.md)。
+- 熔断状态机、错误分类、Bulkhead、半开探测和渐进恢复见 [稳定性第六十四课](../08-reliability/lesson-64-distributed-circuit-breaker-bulkhead-failure-recovery.md)；幂等与重试安全边界见 [第六十五课](../08-reliability/lesson-65-distributed-idempotency-deduplication-retry-safety.md)。
+- 因此，本课保留 Go 标准库和服务代码层面的接入、组合与排障示例，不替代稳定性模块对跨实例策略、失败语义和恢复状态机的系统化论证。
+
 ## 1. 高并发服务的全局模型
 
 高并发不是单纯提高 goroutine 数量，而是在有限 CPU、内存、FD、网络带宽和下游容量下，稳定处理请求并控制尾延迟。
