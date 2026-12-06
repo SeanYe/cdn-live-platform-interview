@@ -38,6 +38,7 @@
 - [第九十六课：GSLB 全局流量工程：流量整形、渐进迁移、热点分散与全局流量治理](lesson-96-gslb-global-traffic-engineering-shaping-migration-hotspot-governance.md)：深入 DNS/连接/请求/带宽流量模型、Token Bucket 与有界队列、迁移状态机和速率约束、热点分散与缓存局部性、多控制器仲裁、全局预算和真实流量观测。
 - [第九十七课：Multi-CDN 流量调度：供应商抽象、跨平台选路与故障治理](lesson-97-multi-cdn-traffic-steering-provider-abstraction-failover-cost-governance.md)：深入 Provider/Product/ServicePool 领域模型、供应商适配器与能力抽象、指标归一化、质量/容量/成本联合选路、DNS/CNAME 收敛、跨供应商故障隔离、合同成本约束、渐进迁移、安全审计与 Go 服务边界。
 - [第九十八课：GSLB 调度系统的 DNS 协议工程与权威解析服务设计](lesson-98-authoritative-dns-protocol-engineering-service-design.md)：深入 DNS 报文与 RCODE 语义、名称压缩解析、UDP/TCP、EDNS/TC、DNSSEC、Zone/SOA/负缓存、不可变快照原子发布、Go 并发模型、热点保护、安全治理与协议测试。
+- [第九十九课：DNS 缓存体系与解析链路性能治理](lesson-99-dns-cache-hierarchy-performance-governance.md)：深入客户端/递归/权威缓存层次、正负缓存、TTL 递减、RFC 8767 Serve-Stale、ECS 与 DNSSEC 缓存隔离、热点与缓存击穿、随机子域名防护、权威查询容量和真实流量收敛观测。
 
 ## 学习目标
 
