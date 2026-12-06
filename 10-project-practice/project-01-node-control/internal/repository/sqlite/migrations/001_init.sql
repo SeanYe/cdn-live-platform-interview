@@ -32,4 +32,7 @@ CREATE TABLE IF NOT EXISTS node_events (
     to_state TEXT NOT NULL,
     observed_at TEXT NOT NULL,
     reason TEXT NOT NULL
-NВ‚ђФ‘PUHS‘VQ€“ХVTХИYЫ›ЩWЩ]™[ќЧЫ›ЩWЭ[YHУ€›ЩWЩ]™[ќК›ЩWЪYШњЩ\ќ™YШ]TРКNВ
+);
+
+CREATE INDEX IF NOT EXISTS idx_node_events_node_time
+    ON node_events(node_id, observed_at DESC);
