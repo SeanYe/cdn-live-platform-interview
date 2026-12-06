@@ -46,6 +46,8 @@
 
 - [第一百零四课：GSLB 调度系统的成本感知与多目标优化](lesson-104-gslb-cost-aware-multi-objective-optimization.md)：深入固定/边际/阶梯/峰值成本模型、流量方向与计量口径、缓存和回源成本、成本归因与账单对账、硬约束过滤、Pareto/ε-constraint/分层优化、在线成本信号治理及安全迁移。
 
+- [第一百零五课：GSLB 双栈调度与 IPv6 可达性治理](lesson-105-gslb-dual-stack-ipv6-reachability-governance.md)：深入 A/AAAA 独立健康视图、IPv6 多地域/运营商实测、前缀与 PMTU 故障、双栈容量约束、RFC 6724/8305 客户端地址选择、DNS64/NAT64/464XLAT、地址族局部降级及真实连接归因。
+
 ## 学习目标
 
 能够设计从用户识别、候选节点筛选、健康状态判断、负载评分到故障切换的调度流程，并理解 DNS 调度的缓存与收敛限制。
