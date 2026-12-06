@@ -81,7 +81,7 @@ config-apply-failure)
   require_command curl; require_command jq
   AGENT_BIN="${AGENT_BIN:-}"; FAILURE_AGENT_NODE_ID="${FAILURE_AGENT_NODE_ID:-}"; FAILURE_AGENT_TOKEN="${FAILURE_AGENT_TOKEN:-}"
   [[ -n "$ADMIN_TOKEN" && -n "$AGENT_BIN" && -x "$AGENT_BIN" && -n "$FAILURE_AGENT_NODE_ID" && -n "$FAILURE_AGENT_TOKEN" ]] || { echo "ADMIN_TOKEN, AGENT_BIN, FAILURE_AGENT_NODE_ID and FAILURE_AGENT_TOKEN are required" >&2; exit 2; }
-  failure_config_path="${FAILURE_CONFIG_PATH:-$ROOT_DIR/data/p3-failure-$FAILURE_AGENT_NODE_ID-$.json}"
+  failure_config_path="${FAILURE_CONFIG_PATH:-$ROOT_DIR/data/p3-failure-$FAILURE_AGENT_NODE_ID-$BASHPID.json}"
   if [[ -e "$failure_config_path" ]]; then echo "FAILURE_CONFIG_PATH already exists; choose a dedicated unused path" >&2; exit 2; fi
   agent_log="${FAILURE_AGENT_LOG:-$ROOT_DIR/experiments/results/failure-agent.log}"
   env CONTROL_URL="$CONTROL_URL" NODE_ID="$FAILURE_AGENT_NODE_ID" NODE_REGION="${NODE_REGION:-test-region}" NODE_ISP="${NODE_ISP:-test-isp}" \
