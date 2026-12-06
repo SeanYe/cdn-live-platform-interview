@@ -363,3 +363,24 @@ func TestSuspectHeartbeatPastOfflineThresholdEntersRecovering(t *testing.T) {
 		t.Fatalf("recovery window did not start from late heartbeat: %+v", result.Node.RecoveryHealthySince)
 	}
 }
+
+
+func TestLateUnhealthyHeartbeatMovesSuspectNodeOffline(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openTestStore(t)
+	defer store.Close()
+	base := time.Date(2026, 12, 6, 4, 0, 0, 0, time.UTC)
+	p := params("edge-late-unhealthy", "123e4567-e89b-42d3-a456-426614174056", base)
+	registered, err := store.RegisterNode(ctx, p)
+	if err != nil { t.Fatal(err) }
+	if _, err := store.ScanLifecycle(ctx, scanParams(base.Add(11*time.Second))); err != nil { t.Fatal(err) }
+
+	result, err := store.Heartbeat(ctx, heartbeatParams(p.NodeID, registered.SessionID, 1, domain.HealthUnhealthy, base.Add(21*time.Second)))
+	if err != nil { t.Fatal(err) }
+	if result.Node.LifecycleState != domain.StateOffline || result.Node.HealthStatus != domain.HealthUnhealthy {
+		t.Fatalf("late unhealthy heartbeat state=%s health=%s, want Offline/unhealthy", result.Node.LifecycleState, result.Node.HealthStatus)
+	}
+	if result.Node.RecoveryHealthySince != nil {
+		t.Fatalf("unhealthy late heartbeat must not start recovery window: %+v", result.Node.RecoveryHealthySince)
+	}
+}
