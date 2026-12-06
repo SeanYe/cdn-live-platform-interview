@@ -123,6 +123,7 @@ func heartbeatParams(nodeID, sessionID string, sequence int64, status string, no
 		AgentVersion: "0.2.0",
 		AppliedConfigVersion: 7,
 		HealthStatus: status,
+		OfflineAfter: 20 * time.Second,
 		CPUUtilization: &cpu,
 		ActiveConnections: &connections,
 		Now: now,
@@ -332,5 +333,33 @@ func TestMigrationUpgradesExistingVersionOneDatabase(t *testing.T) {
 	if err := upgraded.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('nodes') WHERE name='active_connections'").Scan(&connectionsColumn); err != nil { t.Fatal(err) }
 	if healthColumn != 1 || cpuColumn != 1 || connectionsColumn != 1 {
 		t.Fatalf("migrated columns health=%d cpu=%d active_connections=%d, want all 1", healthColumn, cpuColumn, connectionsColumn)
+	}
+}
+
+
+func TestSuspectHeartbeatPastOfflineThresholdEntersRecovering(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openTestStore(t)
+	defer store.Close()
+	base := time.Date(2026, 12, 6, 4, 0, 0, 0, time.UTC)
+	p := params("edge-delayed-scanner", "123e4567-e89b-42d3-a456-426614174055", base)
+	registered, err := store.RegisterNode(ctx, p)
+	if err != nil { t.Fatal(err) }
+
+	changed, err := store.ScanLifecycle(ctx, scanParams(base.Add(11*time.Second)))
+	if err != nil || changed != 1 { t.Fatalf("Online to Suspect: changed=%d err=%v", changed, err) }
+	node, err := store.GetNode(ctx, p.NodeID)
+	if err != nil { t.Fatal(err) }
+	if node.LifecycleState != domain.StateSuspect { t.Fatalf("state=%s want Suspect", node.LifecycleState) }
+
+	// The scanner is deliberately delayed: age exceeds OfflineAfter, but the
+	// persisted state is still Suspect when the next valid heartbeat arrives.
+	result, err := store.Heartbeat(ctx, heartbeatParams(p.NodeID, registered.SessionID, 1, domain.HealthHealthy, base.Add(21*time.Second)))
+	if err != nil { t.Fatal(err) }
+	if result.Node.LifecycleState != domain.StateRecovering {
+		t.Fatalf("late Suspect heartbeat state=%s want Recovering", result.Node.LifecycleState)
+	}
+	if result.Node.RecoveryHealthySince == nil || !result.Node.RecoveryHealthySince.Equal(base.Add(21*time.Second)) {
+		t.Fatalf("recovery window did not start from late heartbeat: %+v", result.Node.RecoveryHealthySince)
 	}
 }
