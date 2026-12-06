@@ -399,6 +399,9 @@ func (e Event) Validate(now time.Time, maxAge time.Duration) error {
     if e.EventTime.After(now.Add(time.Minute)) {
         return errors.New("event time is too far in the future")
     }
+    if e.IngestTime.After(now.Add(time.Minute)) {
+        return errors.New("ingest time is too far in the future")
+    }
     if maxAge <= 0 || now.Sub(e.IngestTime) > maxAge {
         return errors.New("event is stale")
     }
