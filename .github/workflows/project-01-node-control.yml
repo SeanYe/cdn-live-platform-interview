@@ -31,10 +31,8 @@ jobs:
         run: |
           go version
           go env GOTOOLCHAIN GOPATH
-      - name: Resolve and verify module graph
-        run: |
-          go mod tidy
-          cat go.sum
+      - name: Download dependencies
+        run: go mod download
       - name: Unit tests
         run: go test -count=1 ./...
       - name: Race detector
