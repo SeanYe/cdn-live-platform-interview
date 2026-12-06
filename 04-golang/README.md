@@ -19,16 +19,16 @@
 
 | 课程 | 核心职责 | 与相邻课程的边界 |
 |---|---|---|
-| 29 Runtime 与并发 | GMP、Netpoller 内部协作、GC、分配器、Memory Model、pprof/trace 的 Runtime 诊断 | 解释 Go 进程内部机制，不展开服务容量与协议调优 |
-| 30 高并发网络服务 | 容量模型、HTTP/TCP、连接池、背压、限流、压测和过载治理 | 使用 Runtime 能力解决服务问题，不重复讲 GC/调度器实现 |
+| 29 Runtime 与并发 | GMP、pollDesc/Netpoller 与 scheduler 内部协作、GC、分配器、Memory Model、pprof/trace 的 Runtime 诊断 | 深入 Go Runtime 实现；Socket/epoll 就绪语义归 03 网络，NIC/NAPI 收发内部归 05 Linux |
+| 30 高并发网络服务 | Go 服务容量应用、HTTP/TCP、连接池、Context/Deadline、有界并发、背压、压测与性能调优 | 聚焦 Go 服务侧实现；容量建模基线复用 62，跨服务过载与熔断机制深入见 08 的 63–65 课 |
 | 31 生产工程化 | 配置、依赖隔离、发布、健康检查、应用生命周期与终止排空 | 只讲 Go 应用侧如何配合平台；Kubernetes 控制面和集群机制归 11 |
 | 32 分布式任务 | 消息语义、Inbox/Outbox、任务租约、Worker、Saga | 聚焦异步任务与事件处理，不替代 39 的一致性理论 |
 | 33 RPC/gRPC | Protobuf 契约、ClientConn、Resolver、Deadline、重试、Streaming | 聚焦同步服务间通信；异步消息语义归 32 |
 | 34 安全 | 身份、授权、多租户、凭证、输入边界和供应链 | 讲应用安全控制，不替代平台安全和组织安全治理 |
 | 35 测试质量 | 单测、集成、契约、竞态、Fuzz、Benchmark、故障注入 | 讲如何验证系统，不重复 30 的容量设计本身 |
-| 36 可观测性/SRE | 服务级 Metrics/Logs/Traces、SLI/SLO、告警与事件响应 | 讲生产观测体系；Runtime 指标和 profile 原理归 29 |
+| 36 可观测性/SRE | Go 服务埋点、Prometheus/PromQL、OpenTelemetry、服务 SLI/SLO、告警与事件响应 | 负责 Go 服务侧实现；跨系统 Collector/遥测管道/平台治理归 07 的 77 课，Runtime profile 归 29 |
 | 37 数据库 | database/sql、连接池、事务、SQL 与迁移 | 聚焦关系型数据库访问；Redis 缓存归 38 |
-| 38 缓存 | Redis、多级缓存、失效、一致性窗口和热点治理 | 聚焦缓存工程；通用分布式锁和租约理论归 39 |
+| 38 缓存 | Go 缓存访问层、Redis、多级缓存、TTL/淘汰、热点加载与降级 | 聚焦 Go 服务侧缓存实现；跨数据库/缓存/地域副本的一致性语义与失效恢复归 08 的 70 课 |
 | 39 分布式系统 | 一致性、CAP/PACELC、共识、锁、租约、Fencing 与恢复 | 讲跨节点正确性边界，不重复 32 的消息实现细节 |
 | 40 软件架构 | 模块边界、依赖方向、DDD、事务边界与 Go 包设计 | 讲代码组织和领域建模，不绑定某一种基础设施 |
 | 41 API 设计 | HTTP/REST、状态码、幂等、分页、ETag、OpenAPI | 聚焦对外/业务 API 契约；内部 RPC 归 33 |
