@@ -576,37 +576,35 @@ import (
 type Priority uint8
 
 const (
-	PriorityExperiment Priority = 10
-	PriorityCost       Priority = 20
-	PriorityQuality    Priority = 30
-	PriorityAvailability Priority = 40
-	PriorityOperatorOverride Priority = 50
-	PriorityMaintenance Priority = 60
+	PriorityExperiment           Priority = 10
+	PriorityCost                 Priority = 20
+	PriorityQuality              Priority = 30
+	PriorityAvailability         Priority = 40
+	PriorityOperatorOverride     Priority = 50
+	PriorityMaintenance          Priority = 60
 	PriorityEmergencyContainment Priority = 70
 )
 
 type ScopeKey struct {
-	Service  string
-	Prefix   string
-	AFI      string
+	Service   string
+	Prefix    string
+	AFI       string
 	Direction string
-	Provider string
-	Peer     string
-	PoP      string
-	Stage    string
+	Provider  string
+	Peer      string
+	PoP       string
+	Stage     string
 }
 
 func (k ScopeKey) Normalize() (ScopeKey, error) {
-	if k.Service == "" || k.Provider == "" || k.Peer == "" ||
-		k.PoP == "" || k.Stage == "" {
+	if k.Service == "" || k.Provider == "" || k.Peer == "" || k.PoP == "" || k.Stage == "" {
 		return ScopeKey{}, fmt.Errorf("incomplete resource key")
 	}
 	p, err := netip.ParsePrefix(k.Prefix)
 	if err != nil || !p.IsValid() || p != p.Masked() {
 		return ScopeKey{}, fmt.Errorf("prefix must be canonical")
 	}
-	if (p.Addr().Is4() && k.AFI != "ipv4") ||
-		(p.Addr().Is6() && k.AFI != "ipv6") {
+	if (p.Addr().Is4() && k.AFI != "ipv4") || (p.Addr().Is6() && k.AFI != "ipv6") {
 		return ScopeKey{}, fmt.Errorf("AFI mismatch")
 	}
 	if k.Direction != "inbound" && k.Direction != "outbound" {
@@ -617,26 +615,23 @@ func (k ScopeKey) Normalize() (ScopeKey, error) {
 }
 
 type Claim struct {
-	ID            string
-	Source        string
-	Key           ScopeKey
-	Priority      Priority
-	Action        string
-	Value         string
-	Authorized    bool
-	EvidenceFresh bool
-	NeedsApproval bool
-	Approved      bool
-	ApprovalRef       string
-	OverrideRef       string
+	ID                 string
+	Source             string
+	Key                ScopeKey
+	Priority           Priority
+	Action             string
+	Value              string
+	Authorized         bool
+	EvidenceFresh      bool
+	NeedsApproval      bool
+	Approved           bool
+	ApprovalRef        string
+	OverrideRef        string
 	EmergencyPermitRef string
-	ExpiresAt         time.Time
+	ExpiresAt          time.Time
 }
 
-type Rejection struct {
-	ClaimID string
-	Reason  string
-}
+type Rejection struct{ ClaimID, Reason string }
 
 type Resolution struct {
 	Key        ScopeKey
@@ -658,9 +653,8 @@ func validate(c Claim, now time.Time) string {
 		return "INVALID_CLAIM"
 	}
 	switch c.Priority {
-	case PriorityExperiment, PriorityCost, PriorityQuality,
-		PriorityAvailability, PriorityOperatorOverride,
-		PriorityMaintenance, PriorityEmergencyContainment:
+	case PriorityExperiment, PriorityCost, PriorityQuality, PriorityAvailability,
+		PriorityOperatorOverride, PriorityMaintenance, PriorityEmergencyContainment:
 	default:
 		return "INVALID_PRIORITY"
 	}
@@ -696,33 +690,25 @@ func validate(c Claim, now time.Time) string {
 	return ""
 }
 
-func actionKey(c Claim) string {
-	return c.Action + "\x00" + c.Value
-}
+func actionKey(c Claim) string { return c.Action + "\x00" + c.Value }
 
 func keyString(k ScopeKey) string {
-	return k.Service + "|" + k.Prefix + "|" + k.AFI + "|" +
-		k.Direction + "|" + k.Provider + "|" + k.Peer + "|" +
-		k.PoP + "|" + k.Stage
+	return k.Service + "|" + k.Prefix + "|" + k.AFI + "|" + k.Direction + "|" +
+		k.Provider + "|" + k.Peer + "|" + k.PoP + "|" + k.Stage
 }
 
 func Arbitrate(claims []Claim, now time.Time) Result {
 	groups := make(map[ScopeKey][]Claim)
 	result := Result{}
-
 	for _, c := range claims {
 		if reason := validate(c, now); reason != "" {
-			result.Rejected = append(result.Rejected, Rejection{
-				ClaimID: c.ID,
-				Reason:  reason,
-			})
+			result.Rejected = append(result.Rejected, Rejection{ClaimID: c.ID, Reason: reason})
 			continue
 		}
 		key, _ := c.Key.Normalize()
 		c.Key = key
 		groups[key] = append(groups[key], c)
 	}
-
 	for key, group := range groups {
 		maxPriority := PriorityExperiment
 		for _, c := range group {
@@ -730,7 +716,6 @@ func Arbitrate(claims []Claim, now time.Time) Result {
 				maxPriority = c.Priority
 			}
 		}
-
 		var top []Claim
 		var superseded []string
 		for _, c := range group {
@@ -740,21 +725,17 @@ func Arbitrate(claims []Claim, now time.Time) Result {
 				superseded = append(superseded, c.ID)
 			}
 		}
-
 		actions := make(map[string][]Claim)
 		for _, c := range top {
 			actions[actionKey(c)] = append(actions[actionKey(c)], c)
 		}
 		if len(actions) != 1 {
 			result.Resolutions = append(result.Resolutions, Resolution{
-				Key:        key,
-				Status:     "HOLD_CONFLICT",
-				Deferred:   sorted(superseded),
-				Reason:     "TOP_PRIORITY_AMBIGUOUS",
+				Key: key, Status: "HOLD_CONFLICT",
+				Deferred: sorted(superseded), Reason: "TOP_PRIORITY_AMBIGUOUS",
 			})
 			continue
 		}
-
 		var equivalent []Claim
 		for _, sameAction := range actions {
 			equivalent = sameAction
@@ -762,24 +743,18 @@ func Arbitrate(claims []Claim, now time.Time) Result {
 		sort.Slice(equivalent, func(i, j int) bool {
 			return equivalent[i].ID < equivalent[j].ID
 		})
-
 		coalesced := make([]string, 0, len(equivalent)-1)
 		for _, c := range equivalent[1:] {
 			coalesced = append(coalesced, c.ID)
 		}
 		result.Resolutions = append(result.Resolutions, Resolution{
-			Key:        key,
-			Status:     "SELECTED",
-			WinnerID:   equivalent[0].ID,
-			Coalesced:  coalesced,
-			Superseded: sorted(superseded),
-			Reason:     "UNIQUE_HIGHEST_PRIORITY_EFFECT",
+			Key: key, Status: "SELECTED", WinnerID: equivalent[0].ID,
+			Coalesced: coalesced, Superseded: sorted(superseded),
+			Reason: "UNIQUE_HIGHEST_PRIORITY_EFFECT",
 		})
 	}
-
 	sort.Slice(result.Resolutions, func(i, j int) bool {
-		return keyString(result.Resolutions[i].Key) <
-			keyString(result.Resolutions[j].Key)
+		return keyString(result.Resolutions[i].Key) < keyString(result.Resolutions[j].Key)
 	})
 	sort.Slice(result.Rejected, func(i, j int) bool {
 		if result.Rejected[i].ClaimID == result.Rejected[j].ClaimID {
@@ -794,6 +769,7 @@ func sorted(values []string) []string {
 	sort.Strings(values)
 	return values
 }
+
 ~~~
 
 ### 14.1 单元测试
@@ -830,9 +806,7 @@ func TestAvailabilityBeatsCost(t *testing.T) {
 	availability.ID = "claim-capacity"
 	availability.Source = "capacity-controller"
 	availability.Priority = PriorityAvailability
-	availability.Action = "set-provider-community"
 	availability.Value = "semantic:protect-capacity"
-
 	got := Arbitrate([]Claim{cost, availability}, now)
 	if len(got.Resolutions) != 1 ||
 		got.Resolutions[0].WinnerID != "claim-capacity" ||
@@ -850,7 +824,6 @@ func TestEqualPriorityDifferentActionsHold(t *testing.T) {
 	lower := a
 	lower.ID = "claim-experiment"
 	lower.Priority = PriorityExperiment
-
 	got := Arbitrate([]Claim{a, b, lower}, now)
 	if len(got.Resolutions) != 1 ||
 		got.Resolutions[0].Status != "HOLD_CONFLICT" ||
@@ -866,7 +839,6 @@ func TestEquivalentClaimsCoalesce(t *testing.T) {
 	b := a
 	b.ID = "claim-cost-2"
 	b.Source = "second-cost-controller"
-
 	got := Arbitrate([]Claim{b, a}, now)
 	if len(got.Resolutions) != 1 ||
 		got.Resolutions[0].WinnerID != "claim-cost" ||
@@ -880,7 +852,6 @@ func TestUnauthorizedClaimRejected(t *testing.T) {
 	now := time.Now()
 	c := fixture(now)
 	c.Authorized = false
-
 	got := Arbitrate([]Claim{c}, now)
 	if len(got.Rejected) != 1 ||
 		got.Rejected[0].Reason != "HARD_AUTH_DENY" {
@@ -892,7 +863,6 @@ func TestStaleEvidenceRejected(t *testing.T) {
 	now := time.Now()
 	c := fixture(now)
 	c.EvidenceFresh = false
-
 	got := Arbitrate([]Claim{c}, now)
 	if len(got.Rejected) != 1 ||
 		got.Rejected[0].Reason != "EVIDENCE_NOT_FRESH" {
@@ -906,8 +876,6 @@ func TestOperatorOverrideRequiresApproval(t *testing.T) {
 	c.Priority = PriorityOperatorOverride
 	c.Approved = true
 	c.ApprovalRef = "approval-123"
-	c.OverrideRef = ""
-
 	got := Arbitrate([]Claim{c}, now)
 	if len(got.Rejected) != 1 ||
 		got.Rejected[0].Reason != "OVERRIDE_NOT_APPROVED" {
@@ -919,7 +887,6 @@ func TestArbitraryPriorityRejected(t *testing.T) {
 	now := time.Now()
 	c := fixture(now)
 	c.Priority = Priority(11)
-
 	got := Arbitrate([]Claim{c}, now)
 	if len(got.Rejected) != 1 ||
 		got.Rejected[0].Reason != "INVALID_PRIORITY" {
@@ -933,7 +900,6 @@ func TestEmergencyClaimRequiresPermit(t *testing.T) {
 	c.Priority = PriorityEmergencyContainment
 	c.Approved = true
 	c.ApprovalRef = "approval-incident"
-
 	got := Arbitrate([]Claim{c}, now)
 	if len(got.Rejected) != 1 ||
 		got.Rejected[0].Reason != "EMERGENCY_AUTH_REQUIRED" {
@@ -945,7 +911,6 @@ func TestExpiredClaimRejected(t *testing.T) {
 	now := time.Now()
 	c := fixture(now)
 	c.ExpiresAt = now
-
 	got := Arbitrate([]Claim{c}, now)
 	if len(got.Rejected) != 1 ||
 		got.Rejected[0].Reason != "CLAIM_EXPIRED" {
@@ -957,7 +922,6 @@ func TestNonCanonicalPrefixRejected(t *testing.T) {
 	now := time.Now()
 	c := fixture(now)
 	c.Key.Prefix = "203.0.113.1/24"
-
 	got := Arbitrate([]Claim{c}, now)
 	if len(got.Rejected) != 1 ||
 		got.Rejected[0].Reason != "INVALID_RESOURCE_KEY" {
@@ -971,7 +935,6 @@ func TestAmbiguousResultIsInputOrderIndependent(t *testing.T) {
 	b := a
 	b.ID = "claim-b"
 	b.Value = "semantic:raise-preference"
-
 	first := Arbitrate([]Claim{a, b}, now)
 	second := Arbitrate([]Claim{b, a}, now)
 	if first.Resolutions[0].Status != second.Resolutions[0].Status ||
@@ -979,6 +942,7 @@ func TestAmbiguousResultIsInputOrderIndependent(t *testing.T) {
 		t.Fatalf("arbitration depends on input order: %+v / %+v", first, second)
 	}
 }
+
 ~~~
 
 ### 14.2 示例的适用边界
