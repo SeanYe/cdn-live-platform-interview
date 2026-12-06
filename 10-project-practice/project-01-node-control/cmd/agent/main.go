@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -32,6 +33,8 @@ type agentConfig struct {
 	Token           string
 	HeartbeatPeriod time.Duration
 	HealthStatus    string
+	CPUUtilization *float64
+	ActiveConnections *int64
 }
 
 type registerResponse struct {
@@ -100,19 +103,23 @@ func run() error {
 			return nil
 		}
 		var response heartbeatResponse
+		attemptedSequence := sequence
+		health := map[string]any{"status": cfg.HealthStatus}
+		if cfg.CPUUtilization != nil { health["cpu_utilization"] = *cfg.CPUUtilization }
+		if cfg.ActiveConnections != nil { health["active_connections"] = *cfg.ActiveConnections }
 		request := map[string]any{
 			"agent_session_id": registered.SessionID,
-			"sequence": sequence,
+			"sequence": attemptedSequence,
 			"agent_version": cfg.AgentVersion,
 			"applied_config_version": 0,
-			"health": map[string]string{"status": cfg.HealthStatus},
+			"health": health,
 		}
 		err := postJSON(ctx, client, cfg, "/api/v1/nodes/"+url.PathEscape(cfg.NodeID)+"/heartbeat", request, &response)
 		switch {
 		case err == nil:
 			slog.Info("heartbeat accepted",
 				"node_id", cfg.NodeID,
-				"sequence", sequence,
+				"sequence", attemptedSequence,
 				"lifecycle_state", response.LifecycleState,
 				"health_status", response.HealthStatus,
 			)
@@ -129,7 +136,7 @@ func run() error {
 					sequence++
 				}
 			}
-			slog.Warn("heartbeat failed; will retry", "node_id", cfg.NodeID, "sequence", sequence, "error", err)
+			slog.Warn("heartbeat failed; will retry", "node_id", cfg.NodeID, "sequence", attemptedSequence, "error", err)
 		}
 
 		timer := time.NewTimer(cfg.HeartbeatPeriod)
@@ -166,6 +173,20 @@ func loadConfig() (agentConfig, error) {
 	case "healthy", "unhealthy", "unknown":
 	default:
 		return agentConfig{}, errors.New("AGENT_HEALTH_STATUS must be healthy, unhealthy or unknown")
+	}
+	if raw := strings.TrimSpace(os.Getenv("AGENT_CPU_UTILIZATION")); raw != "" {
+		value, err := strconv.ParseFloat(raw, 64)
+		if err != nil || value < 0 || value > 1 {
+			return agentConfig{}, errors.New("AGENT_CPU_UTILIZATION must be between 0 and 1")
+		}
+		cfg.CPUUtilization = &value
+	}
+	if raw := strings.TrimSpace(os.Getenv("AGENT_ACTIVE_CONNECTIONS")); raw != "" {
+		value, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || value < 0 {
+			return agentConfig{}, errors.New("AGENT_ACTIVE_CONNECTIONS must be a non-negative integer")
+		}
+		cfg.ActiveConnections = &value
 	}
 	if raw := strings.TrimSpace(os.Getenv("HEARTBEAT_INTERVAL")); raw != "" {
 		period, err := time.ParseDuration(raw)
