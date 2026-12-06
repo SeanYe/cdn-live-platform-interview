@@ -18,7 +18,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 2
+const schemaVersion = 3
 
 //go:embed migrations/*.sql
 var migrations embed.FS
@@ -26,6 +26,7 @@ var migrations embed.FS
 var migrationFiles = []string{
 	"001_init.sql",
 	"002_heartbeat_lifecycle.sql",
+	"003_heartbeat_metrics.sql",
 }
 
 type Store struct{ db *sql.DB }
@@ -302,13 +303,15 @@ func (s *Store) Heartbeat(ctx context.Context, p repository.HeartbeatParams) (re
 		last_heartbeat_sequence=?,
 		last_heartbeat_at=?,
 		health_status=?,
+		cpu_utilization=COALESCE(?,cpu_utilization),
+		active_connections=COALESCE(?,active_connections),
 		recovery_healthy_since=?,
 		lifecycle_state=?,
 		agent_version=CASE WHEN ?='' THEN agent_version ELSE ? END,
 		applied_config_version=MAX(applied_config_version, ?),
 		updated_at=?
 		WHERE node_id=? AND agent_session_id=? AND last_heartbeat_sequence < ?`,
-		p.Sequence, nowText, p.HealthStatus, nextRecoverySince, nextState,
+		p.Sequence, nowText, p.HealthStatus, p.CPUUtilization, p.ActiveConnections, nextRecoverySince, nextState,
 		p.AgentVersion, p.AgentVersion, p.AppliedConfigVersion, nowText,
 		p.NodeID, p.SessionID, p.Sequence,
 	)
@@ -457,7 +460,7 @@ func (s *Store) ListNodes(ctx context.Context, p repository.ListNodesParams) ([]
 	}
 	query := `SELECT node_id,region,isp,agent_version,agent_session_id,last_heartbeat_sequence,
 		lifecycle_state,health_status,last_heartbeat_at,recovery_healthy_since,
-		registered_at,updated_at,desired_config_version,applied_config_version
+		registered_at,updated_at,desired_config_version,applied_config_version,cpu_utilization,active_connections
 		FROM nodes` + where + " ORDER BY updated_at DESC,node_id ASC LIMIT ? OFFSET ?"
 	listArgs := append(append([]any{}, args...), p.Limit, p.Offset)
 	rows, err := s.db.QueryContext(ctx, query, listArgs...)
@@ -493,7 +496,7 @@ type rowQuerier interface {
 func getNode(ctx context.Context, q rowQuerier, id string) (domain.Node, error) {
 	row := q.QueryRowContext(ctx, `SELECT node_id,region,isp,agent_version,agent_session_id,
 		last_heartbeat_sequence,lifecycle_state,health_status,last_heartbeat_at,
-		recovery_healthy_since,registered_at,updated_at,desired_config_version,applied_config_version
+		recovery_healthy_since,registered_at,updated_at,desired_config_version,applied_config_version,cpu_utilization,active_connections
 		FROM nodes WHERE node_id=?`, id)
 	node, err := scanNode(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -509,11 +512,13 @@ func scanNode(row rowScanner) (domain.Node, error) {
 	var node domain.Node
 	var lastHeartbeat, recoverySince sql.NullString
 	var registeredAt, updatedAt string
+	var cpu sql.NullFloat64
+	var activeConnections sql.NullInt64
 	err := row.Scan(
 		&node.ID, &node.Region, &node.ISP, &node.AgentVersion, &node.AgentSessionID,
 		&node.LastHeartbeatSequence, &node.LifecycleState, &node.HealthStatus,
 		&lastHeartbeat, &recoverySince, &registeredAt, &updatedAt,
-		&node.DesiredConfigVersion, &node.AppliedConfigVersion,
+		&node.DesiredConfigVersion, &node.AppliedConfigVersion, &cpu, &activeConnections,
 	)
 	if err != nil {
 		return domain.Node{}, err
@@ -533,6 +538,14 @@ func scanNode(row rowScanner) (domain.Node, error) {
 			return domain.Node{}, fmt.Errorf("parse last_heartbeat_at: %w", err)
 		}
 		node.LastHeartbeatAt = &value
+	}
+	if cpu.Valid {
+		value := cpu.Float64
+		node.CPUUtilization = &value
+	}
+	if activeConnections.Valid {
+		value := activeConnections.Int64
+		node.ActiveConnections = &value
 	}
 	if recoverySince.Valid {
 		value, err := time.Parse(time.RFC3339Nano, recoverySince.String)
