@@ -34,7 +34,7 @@
 | [07 监控](07-monitoring/README.md) | 指标、日志、追踪、告警、SLO 与遥测平台 | 跨系统平台课程 + 场景化专题 | P1 |
 | [08 稳定性](08-reliability/README.md) | 限流、熔断、背压、降级、容灾、发布回滚 | 方法论、场景演练与专题课（63–76） | P1 |
 | [09 系统设计](09-system-design/README.md) | 需求建模、容量估算、架构决策与综合案例 | 方法论课程 + 场景化案例索引 | P0 |
-| [10 实战项目](10-project-practice/README.md) | 节点管理、流媒体实验、调度模拟 | 项目范围与验收定义，尚非项目源码 | P1 |
+| [10 实战项目](10-project-practice/README.md) | 节点管理、流媒体实验、调度模拟 | 项目一 P0 注册/查询已实现；其他阶段仍按计划 | P1 |
 | [11 云原生](11-cloud-native/README.md) | Kubernetes、容器、GitOps、服务网格、生产治理 | 分阶段课程（42–52） | P1 |
 | [面试题库](interview/question-bank.md) | 高频问题、答案提纲、复盘 | 题库与复盘模板 | P0 |
 
@@ -59,7 +59,7 @@
 2. **通用基础：**学习 [03 网络协议](03-network/README.md) 和 [04 Go](04-golang/README.md)，掌握传输机制、网络服务与并发实现。
 3. **系统支撑：**按薄弱点补 [05 Linux](05-linux/README.md)，再学习 [06 CDN 调度](06-scheduling/README.md)、[07 监控](07-monitoring/README.md) 和 [08 稳定性](08-reliability/README.md)。其中 06 是 P0 专项；07、08 是 P1 横向能力框架。
 4. **综合表达：**进入 [09 系统设计](09-system-design/README.md) 和 [面试题库](interview/question-bank.md)，把业务、基础和工程能力组合成可推导、可解释的方案。
-5. **实现验证：**根据薄弱点选择 [10 实战项目](10-project-practice/README.md)，用代码、测试和实验记录验证设计；项目文档当前定义了范围与验收标准，不等于项目已经实现。
+5. **实现验证：**根据薄弱点选择 [10 实战项目](10-project-practice/README.md)，项目一已有 P0 注册/查询实现及对应测试；P1–P3 和项目二、三尚未完成，不能将计划视为实现成果。
 6. **按需扩展：**[11 云原生](11-cloud-native/README.md) 属于 P1 平台能力，建议在 Go/Linux 基础后，结合目标岗位 JD 学习 Kubernetes、GitOps 和生产治理，不作为所有岗位的前置条件。
 
 [14 天面试准备路线](ROADMAP.md) 是压缩版冲刺计划，不覆盖全部模块和所有专题；应结合岗位要求与个人薄弱点调整。
