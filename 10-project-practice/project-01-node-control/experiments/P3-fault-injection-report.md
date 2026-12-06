@@ -1,6 +1,6 @@
 # P3 故障注入实验报告
 
-> 状态：实验模板。脚本已纳入仓库，但本报告中的实际现象与耗时必须由执行者现场填写；未执行的实验不得标记为通过。
+> 状态：手工实验模板。Linux CI 的真实多进程执行记录另存为 experiments/results/p3-ci/p3-multiprocess-report.md，并以 GitHub Actions Artifact 保留；本模板用于记录开发/目标环境的补充实验。
 
 ## 1. 实验目的
 
@@ -80,3 +80,14 @@
 ## 7. 结论与限制
 
 待实际执行后填写。自动化 Go 测试、SQLite 集成测试和真实多进程故障演练是不同证据，不能相互替代。本实验不证明多实例 HA、跨机房容灾或生产容量。
+
+
+## 8. 自动化多进程执行记录
+
+CI 使用独立 Control Service 与 Agent 子进程，不通过 httptest mock 代替进程行为。执行步骤包括：
+1. 启动真实 Control/Agent 二进制并完成节点注册、心跳。
+2. SIGSTOP 一个 Agent，观察 Online → Suspect → Offline；SIGCONT 后观察 Recovering → Online。
+3. 向 Control Service 发送 SIGTERM，在相同 SQLite 文件上重新启动，检查 registered_at 和应用版本持久化，并确认现有 Agent Session 恢复。
+4. 启动启用 AGENT_FAULT_CONFIG_WRITE=1 的专用 Agent，发布有效配置，验证 Rejected 回执、rollout Failed、desired/applied 版本未前进和 rejected 指标递增。
+
+自动生成报告和进程日志作为 GitHub Actions Artifact 保存。该结果只证明 Linux Runner 上单机 SQLite 拓扑的进程级行为，不代表多实例 HA 或生产容量。

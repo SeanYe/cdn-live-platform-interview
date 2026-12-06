@@ -35,7 +35,7 @@
 1. **P0 已交付：**Go 工程骨架、SQLite migration、节点注册/查询 API、注册幂等与会话轮换、认证隔离、分页查询及测试。
 2. **P1 已交付：**心跳 API、Session/Sequence fencing、健康状态、Recovering 连续健康窗口、超时扫描 CAS、模拟 Agent、迁移升级和并发测试。
 3. **P2 已交付：**配置快照与严格 Schema 校验、版本分配、冻结目标节点的分批 rollout、Agent 拉取/校验/原子本地应用、幂等 attempt 回执、暂停与更高版本回滚。实现边界、API 和运行命令见项目一 README。
-4. **P3 工程实现已交付：**Prometheus 指标、Grafana 仪表盘配置、Agent 失联/Control Service 重启/配置应用失败三类故障注入脚本和实验报告模板；现场多进程实验尚待执行。
+4. **P3 工程实现与自动化演练已交付：**Prometheus 指标、Grafana 仪表盘、三类故障注入脚本；Linux CI 启动真实 Control/Agent 子进程执行 Agent 失联恢复、Control 重启持久化、配置应用失败，并保存报告和日志 Artifact。目标机器上的手工实验仍可补充环境差异。
 
 **验收标准**
 - 能按文档启动控制服务和多个模拟 Agent，并完成注册、心跳、查询。

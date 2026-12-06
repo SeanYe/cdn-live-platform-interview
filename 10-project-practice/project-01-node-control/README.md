@@ -665,6 +665,10 @@ ADMIN_TOKEN="$ADMIN_TOKEN" AGENT_BIN="$PWD/bin/agent" FAILURE_AGENT_NODE_ID=edge
 
 脚本默认在 experiments/results/ 生成带 UTC 时间戳的日志，该目录已加入 .gitignore。失败注入进程会在脚本结束时尝试清理。
 
-### 实验报告
+### 实验报告与 CI 多进程演练
 
-实验记录模板位于 experiments/P3-fault-injection-report.md。当前只交付脚本和报告模板，没有执行真实多进程演练；请在目标环境运行三类脚本，保存日志并填写 OS、Go 版本、commit、配置阈值、预期/实际现象、耗时和结论，方可将对应实验标记为已验证。
+- 手工实验脚本：scripts/fault-injection.sh，便于在开发机或指定测试机按需注入单类故障。
+- CI 自动实验：scripts/run-p3-ci-experiments.sh，在 Linux GitHub Actions Runner 中启动真实 Control/Agent 二进制子进程，依次执行 Agent SIGSTOP/SIGCONT、Control Service SIGTERM/重启（复用同一 SQLite 文件）、Agent 配置写入失败/Rejected/rollout Failed。
+- CI 成功时生成 experiments/results/p3-ci/p3-multiprocess-report.md，并保留 Control/Agent 日志和 SQLite 文件为 GitHub Actions Artifact：project-01-p3-multiprocess-experiments。
+- 该 CI 实验验证真实单机多进程与本地 SQLite 行为，但不代表多实例 HA、跨机房容灾或生产容量。仍建议在目标开发环境执行手工脚本并记录环境差异。
+- 手工实验记录模板位于 experiments/P3-fault-injection-report.md。
