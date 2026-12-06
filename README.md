@@ -30,7 +30,7 @@
 | [03 网络协议](03-network/README.md) | TCP/IP、HTTP、QUIC、网络诊断 | 系统课程 | P0 |
 | [04 Go](04-golang/README.md) | Go 语言、Runtime、并发、网络编程、性能 | 系统课程 | P0 |
 | [05 Linux](05-linux/README.md) | 进程、内存、文件系统、块设备 IO、网卡收发路径、CPU 调度与隔离、高 PPS 与性能排障 | 基础知识框架与专题课（28、53–62） | P1 |
-| [06 调度](06-scheduling/README.md) | DNS/GSLB、用户到 Edge 的智能调度 | 知识框架，课程正文关联 01 CDN | P0 |
+| [06 调度](06-scheduling/README.md) | DNS/GSLB、用户到 Edge 的智能调度 | 独立专题课程（79–101），基础课程关联 01 CDN | P0 |
 | [07 监控](07-monitoring/README.md) | 指标、日志、追踪、告警、SLO 与遥测平台 | 跨系统平台课程 + 场景化专题 | P1 |
 | [08 稳定性](08-reliability/README.md) | 限流、熔断、背压、降级、容灾、发布回滚 | 方法论、场景演练与专题课（63–76） | P1 |
 | [09 系统设计](09-system-design/README.md) | 需求建模、容量估算、架构决策与综合案例 | 方法论课程 + 场景化案例索引 | P0 |
