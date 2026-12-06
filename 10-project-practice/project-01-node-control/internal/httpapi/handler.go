@@ -28,9 +28,10 @@ type Config struct {
 }
 
 type Handler struct {
-	repo repository.Repository
-	cfg  Config
-	mux  *http.ServeMux
+ repo repository.Repository
+ configRepo repository.ConfigRepository
+ cfg Config
+ mux *http.ServeMux
 }
 
 type registerRequest struct {
@@ -85,13 +86,22 @@ func New(repo repository.Repository, cfg Config) http.Handler {
 		cfg.RecoveryHeartbeatGap = 15 * time.Second
 	}
 	cfg.AgentTokens = cloneTokens(cfg.AgentTokens)
-	h := &Handler{repo: repo, cfg: cfg, mux: http.NewServeMux()}
+	h := &Handler{repo: repo, configRepo: configRepository(repo), cfg: cfg, mux: http.NewServeMux()}
 	h.mux.HandleFunc("GET /healthz", h.health)
 	h.mux.HandleFunc("GET /readyz", h.ready)
 	h.mux.HandleFunc("POST /api/v1/nodes/register", h.register)
 	h.mux.HandleFunc("POST /api/v1/nodes/{node_id}/heartbeat", h.heartbeat)
 	h.mux.HandleFunc("GET /api/v1/nodes", h.listNodes)
 	h.mux.HandleFunc("GET /api/v1/nodes/{node_id}", h.getNode)
+ h.mux.HandleFunc("POST /api/v1/configs", h.createConfig)
+ h.mux.HandleFunc("POST /api/v1/configs/{version}/validate", h.validateConfig)
+ h.mux.HandleFunc("POST /api/v1/configs/{version}/publish", h.publishConfig)
+ h.mux.HandleFunc("POST /api/v1/configs/{version}/rollback", h.rollbackConfig)
+ h.mux.HandleFunc("GET /api/v1/configs/{version}/applications", h.listConfigApplications)
+ h.mux.HandleFunc("GET /api/v1/rollouts/{rollout_id}", h.getConfigRollout)
+ h.mux.HandleFunc("POST /api/v1/rollouts/{rollout_id}/pause", h.pauseConfigRollout)
+ h.mux.HandleFunc("GET /api/v1/nodes/{node_id}/config", h.getNodeConfig)
+ h.mux.HandleFunc("POST /api/v1/nodes/{node_id}/config-applications", h.applyNodeConfig)
 	return h
 }
 

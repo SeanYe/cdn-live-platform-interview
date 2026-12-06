@@ -326,7 +326,7 @@ func TestMigrationUpgradesExistingVersionOneDatabase(t *testing.T) {
 	defer upgraded.Close()
 	var version int
 	if err := upgraded.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil { t.Fatal(err) }
-	if version != 3 { t.Fatalf("schema version=%d want 3", version) }
+	if version != schemaVersion { t.Fatalf("schema version=%d want %d", version, schemaVersion) }
 	var healthColumn, cpuColumn, connectionsColumn int
 	if err := upgraded.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('nodes') WHERE name='health_status'").Scan(&healthColumn); err != nil { t.Fatal(err) }
 	if err := upgraded.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('nodes') WHERE name='cpu_utilization'").Scan(&cpuColumn); err != nil { t.Fatal(err) }
@@ -334,6 +334,9 @@ func TestMigrationUpgradesExistingVersionOneDatabase(t *testing.T) {
 	if healthColumn != 1 || cpuColumn != 1 || connectionsColumn != 1 {
 		t.Fatalf("migrated columns health=%d cpu=%d active_connections=%d, want all 1", healthColumn, cpuColumn, connectionsColumn)
 	}
+	var configTables int
+	if err := upgraded.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('config_snapshots','config_rollouts','config_rollout_targets','config_applications','config_application_attempts')").Scan(&configTables); err != nil { t.Fatal(err) }
+	if configTables != 5 { t.Fatalf("configuration tables=%d want 5", configTables) }
 }
 
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"path/filepath"
 	"net"
 	"net/http"
 	"net/url"
@@ -36,6 +38,7 @@ type agentConfig struct {
 	HealthStatus    string
 	CPUUtilization *float64
 	ActiveConnections *int64
+	ConfigPath string
 }
 
 type registerResponse struct {
@@ -51,7 +54,9 @@ type apiError struct {
 
 type heartbeatResponse struct {
 	LifecycleState string `json:"lifecycle_state"`
-	HealthStatus   string `json:"health_status"`
+	HealthStatus string `json:"health_status"`
+	DesiredConfigVersion int64 `json:"desired_config_version"`
+	AppliedConfigVersion int64 `json:"applied_config_version"`
 }
 
 func main() {
@@ -69,6 +74,8 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	client := &http.Client{Timeout: 3 * time.Second}
+	localConfig, err := loadAppliedConfig(cfg.ConfigPath)
+	if err != nil { return fmt.Errorf("load local configuration: %w", err) }
 
 	registrationID, err := newUUID()
 	if err != nil {
@@ -112,7 +119,7 @@ func run() error {
 			"agent_session_id": registered.SessionID,
 			"sequence": attemptedSequence,
 			"agent_version": cfg.AgentVersion,
-			"applied_config_version": 0,
+			"applied_config_version": localConfig.Version,
 			"health": health,
 		}
 		err := postJSON(ctx, client, cfg, "/api/v1/nodes/"+url.PathEscape(cfg.NodeID)+"/heartbeat", request, &response)
@@ -124,6 +131,11 @@ func run() error {
 				"lifecycle_state", response.LifecycleState,
 				"health_status", response.HealthStatus,
 			)
+			if response.DesiredConfigVersion > 0 {
+				if syncErr := syncDesiredConfig(ctx, client, cfg, registered.SessionID, response.DesiredConfigVersion, &localConfig); syncErr != nil {
+					slog.Warn("configuration sync failed", "node_id", cfg.NodeID, "desired_config_version", response.DesiredConfigVersion, "error", syncErr)
+				}
+			}
 			sequence++
 		default:
 			var remoteErr *remoteAPIError
@@ -158,12 +170,14 @@ func loadConfig() (agentConfig, error) {
 		ISP: strings.TrimSpace(os.Getenv("NODE_ISP")),
 		AgentVersion: envOrDefault("AGENT_VERSION", "0.1.0"),
 		Token: strings.TrimSpace(os.Getenv("AGENT_TOKEN")),
+		ConfigPath: strings.TrimSpace(os.Getenv("AGENT_CONFIG_PATH")),
 		HeartbeatPeriod: 5 * time.Second,
 		HealthStatus: envOrDefault("AGENT_HEALTH_STATUS", "healthy"),
 	}
 	if !nodeIDPattern.MatchString(cfg.NodeID) {
 		return agentConfig{}, errors.New("NODE_ID is required and must contain only letters, digits, dot, underscore, colon or hyphen")
 	}
+	if cfg.ConfigPath == "" { cfg.ConfigPath = filepath.Join("data", "agent-config-"+cfg.NodeID+".json") }
 	if cfg.Region == "" || len(cfg.Region) > 64 || len(cfg.ISP) > 64 || len(cfg.AgentVersion) > 64 {
 		return agentConfig{}, errors.New("NODE_REGION is required; NODE_ISP and AGENT_VERSION must be at most 64 characters")
 	}
@@ -281,4 +295,159 @@ func envOrDefault(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+
+type configSnapshotResponse struct {
+	Version int64 `json:"version"`
+	SchemaVersion string `json:"schema_version"`
+	Checksum string `json:"checksum"`
+	Content json.RawMessage `json:"content"`
+}
+type localConfigState struct {
+	Version int64 `json:"version"`
+	Checksum string `json:"checksum"`
+	Content json.RawMessage `json:"content"`
+}
+
+type agentConfigV1 struct {
+	CacheTTLSeconds *int `json:"cache_ttl_seconds"`
+	MaxConnections *int `json:"max_connections"`
+	OriginBaseURL string `json:"origin_base_url"`
+	PurgeOnUpdate bool `json:"purge_on_update"`
+}
+
+func loadAppliedConfig(path string) (localConfigState, error) {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) { return localConfigState{}, nil }
+	if err != nil { return localConfigState{}, err }
+	var state localConfigState
+	if err := json.Unmarshal(raw, &state); err != nil { return localConfigState{}, fmt.Errorf("decode local config state: %w", err) }
+	if state.Version <= 0 || len(state.Content) == 0 || !validConfigChecksum(state.Content, state.Checksum) {
+		return localConfigState{}, errors.New("local config state has an invalid version or checksum")
+	}
+	return state, nil
+}
+
+func syncDesiredConfig(ctx context.Context, client *http.Client, cfg agentConfig, sessionID string, desiredVersion int64, current *localConfigState) error {
+	if desiredVersion <= 0 { return nil }
+	var snapshot configSnapshotResponse
+	hasConfig, err := getConfigJSON(ctx, client, cfg, sessionID,
+		"/api/v1/nodes/"+url.PathEscape(cfg.NodeID)+"/config", &snapshot)
+	if err != nil { return err }
+	if !hasConfig { return nil }
+	if snapshot.Version != desiredVersion || snapshot.SchemaVersion != "1" {
+		return errors.New("control plane returned an unexpected config version or schema")
+	}
+
+	status, errorCode, errorMessage := "Applied", "", ""
+	if !validConfigChecksum(snapshot.Content, snapshot.Checksum) {
+		status, errorCode, errorMessage = "Rejected", "checksum_mismatch", "downloaded configuration checksum did not match"
+	} else if err := validateAgentConfig(snapshot.Content); err != nil {
+		status, errorCode, errorMessage = "Rejected", "schema_validation_failed", err.Error()
+	} else if current.Version > snapshot.Version {
+		return fmt.Errorf("refuse config downgrade from version %d to %d", current.Version, snapshot.Version)
+	} else if current.Version == snapshot.Version && current.Checksum != snapshot.Checksum {
+		status, errorCode, errorMessage = "Rejected", "version_checksum_conflict", "same version was already applied with a different checksum"
+	} else if current.Version < snapshot.Version {
+		next := localConfigState{Version: snapshot.Version, Checksum: snapshot.Checksum, Content: append(json.RawMessage(nil), snapshot.Content...)}
+		if err := writeLocalConfigAtomically(cfg.ConfigPath, next); err != nil {
+			status, errorCode, errorMessage = "Rejected", "local_apply_failed", err.Error()
+		} else {
+			*current = next
+		}
+	}
+
+	attemptID := configAttemptID(cfg.NodeID, snapshot.Version, snapshot.Checksum)
+	report := map[string]any{
+		"agent_session_id": sessionID,
+		"attempt_id": attemptID,
+		"config_version": snapshot.Version,
+		"checksum": snapshot.Checksum,
+		"status": status,
+	}
+	if status == "Rejected" {
+		if len(errorMessage) > 512 { errorMessage = errorMessage[:512] }
+		report["error_code"] = errorCode
+		report["error_message"] = errorMessage
+	}
+	if err := postJSON(ctx, client, cfg,
+		"/api/v1/nodes/"+url.PathEscape(cfg.NodeID)+"/config-applications", report, nil); err != nil {
+		return fmt.Errorf("report config application: %w", err)
+	}
+	if status == "Rejected" { return fmt.Errorf("configuration rejected (%s): %s", errorCode, errorMessage) }
+	slog.Info("configuration applied", "node_id", cfg.NodeID, "config_version", snapshot.Version, "checksum", snapshot.Checksum)
+	return nil
+}
+
+func getConfigJSON(ctx context.Context, client *http.Client, cfg agentConfig, sessionID, path string, output any) (bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, cfg.ControlURL+path, nil)
+	if err != nil { return false, fmt.Errorf("create config request: %w", err) }
+	req.Header.Set("Authorization", "Bearer "+cfg.Token)
+	req.Header.Set("X-Agent-Session-ID", sessionID)
+	res, err := client.Do(req)
+	if err != nil { return false, fmt.Errorf("fetch config: %w", err) }
+	defer res.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if err != nil { return false, fmt.Errorf("read config response: %w", err) }
+	if res.StatusCode == http.StatusNoContent { return false, nil }
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		var envelope struct { Error apiError `json:"error"` }
+		_ = json.Unmarshal(body, &envelope)
+		return false, &remoteAPIError{StatusCode: res.StatusCode, Code: envelope.Error.Code, Message: envelope.Error.Message}
+	}
+	if err := json.Unmarshal(body, output); err != nil { return false, fmt.Errorf("decode config response: %w", err) }
+	return true, nil
+}
+
+func validateAgentConfig(raw []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	var cfg agentConfigV1
+	if err := decoder.Decode(&cfg); err != nil { return err }
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF { return errors.New("configuration must contain one JSON value") }
+	if cfg.CacheTTLSeconds == nil || *cfg.CacheTTLSeconds < 1 || *cfg.CacheTTLSeconds > 86400 ||
+		cfg.MaxConnections == nil || *cfg.MaxConnections < 1 || *cfg.MaxConnections > 1000000 {
+		return errors.New("cache_ttl_seconds or max_connections is outside the supported range")
+	}
+	origin, err := url.Parse(cfg.OriginBaseURL)
+	if err != nil || origin.Scheme != "https" || origin.Host == "" || origin.User != nil || origin.Fragment != "" {
+		return errors.New("origin_base_url must be an absolute HTTPS URL without credentials or fragment")
+	}
+	return nil
+}
+
+func validConfigChecksum(content []byte, expected string) bool {
+	if len(expected) != 64 { return false }
+	sum := sha256.Sum256(content)
+	return hex.EncodeToString(sum[:]) == expected
+}
+
+func configAttemptID(nodeID string, version int64, checksum string) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s:%d:%s", nodeID, version, checksum)))
+	value := sum[:16]
+	value[6] = (value[6] & 0x0f) | 0x40
+	value[8] = (value[8] & 0x3f) | 0x80
+	encoded := hex.EncodeToString(value)
+	return encoded[:8] + "-" + encoded[8:12] + "-" + encoded[12:16] + "-" + encoded[16:20] + "-" + encoded[20:]
+}
+
+func writeLocalConfigAtomically(path string, state localConfigState) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil { return fmt.Errorf("create config directory: %w", err) }
+	raw, err := json.Marshal(state)
+	if err != nil { return fmt.Errorf("encode local config: %w", err) }
+	file, err := os.CreateTemp(dir, ".agent-config-*")
+	if err != nil { return fmt.Errorf("create temporary config: %w", err) }
+	temp := file.Name()
+	defer os.Remove(temp)
+	if err := file.Chmod(0o600); err != nil { _ = file.Close(); return fmt.Errorf("set config permissions: %w", err) }
+	if _, err := file.Write(raw); err != nil { _ = file.Close(); return fmt.Errorf("write temporary config: %w", err) }
+	if err := file.Sync(); err != nil { _ = file.Close(); return fmt.Errorf("sync temporary config: %w", err) }
+	if err := file.Close(); err != nil { return fmt.Errorf("close temporary config: %w", err) }
+	if err := os.Rename(temp, path); err != nil { return fmt.Errorf("atomically replace local config: %w", err) }
+	directory, err := os.Open(dir)
+	if err == nil { _ = directory.Sync(); _ = directory.Close() }
+	return nil
 }

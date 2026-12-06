@@ -18,7 +18,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 3
+const schemaVersion = 4
 
 //go:embed migrations/*.sql
 var migrations embed.FS
@@ -27,6 +27,7 @@ var migrationFiles = []string{
 	"001_init.sql",
 	"002_heartbeat_lifecycle.sql",
 	"003_heartbeat_metrics.sql",
+	"004_config_rollouts.sql",
 }
 
 type Store struct{ db *sql.DB }

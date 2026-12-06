@@ -397,7 +397,7 @@ P0 当前实现覆盖节点注册和查询，不代表整个项目已经完成�
 - SQLite 重启持久化测试、注册冲突测试、API 认证测试和配置测试。
 - 独立 CI：go test、go test -race、go build。
 
-P0 的边界是注册与查询；心跳、状态机和 Agent 已在 P1 单独交付。P2 配置快照与 rollout、P3 Prometheus metrics 和故障演练仍未实现。
+P0 的边界是注册与查询；心跳、状态机和 Agent 已在 P1 单独交付。P2 配置快照与 rollout 已在同一工程增量交付；P3 Prometheus metrics、结构化日志增强和故障演练仍未实现。
 
 ### 环境
 
@@ -448,7 +448,7 @@ CI 执行上述命令。只有 CI 实际成功后，才将对应检查标为通�
 
 ## 15. P1 已交付实现与本地运行
 
-P1 在 P0 的同一工程上增量交付；现有 SQLite v1/v2 数据启动时会自动迁移到最新 schema v3，不需要清空数据库。
+P1 在 P0 的同一工程上增量交付；现有 SQLite v1/v2/v3 数据启动时会自动迁移到最新 schema v4，不需要清空数据库。
 
 ### 服务端阈值与默认值
 
@@ -520,3 +520,86 @@ go build ./...
 ~~~
 
 SQLite 集成测试覆盖从 v1 升级到 v3、重复/旧会话拒绝、序号单调性、Online/Suspect/Offline/Recovering 转换、unknown/unhealthy 恢复行为，以及心跳与扫描器竞争。并发测试运行在单机 SQLite 实现范围内，不声称验证了多控制服务实例的高可用。
+
+
+## 16. P2 已交付实现与本地运行
+
+P2 在 P0/P1 基础上增量交付。SQLite 启动时自动执行 v4 migration；不需要删除数据库。配置模型使用如下固定 Schema v1：
+
+```json
+{
+  "cache_ttl_seconds": 600,
+  "max_connections": 50000,
+  "origin_base_url": "https://origin.example.com",
+  "purge_on_update": true
+}
+```
+
+约束：`cache_ttl_seconds` 为 1–86400；`max_connections` 为 1–1000000；`origin_base_url` 必须为无 userinfo/fragment 的绝对 HTTPS URL；未知字段拒绝。Schema 版本独立于配置快照版本。服务端和 Agent 各自执行严格校验，Agent 不依赖控制面已经校验这一事实。
+
+### 管理端发布示例
+
+先创建 Draft 快照，再进行校验。只有 Validated 快照可以发布：
+
+```bash
+curl -sS -X POST http://127.0.0.1:8080/api/v1/configs \
+  -H 'Authorization: Bearer <admin-token>' \
+  -H 'Content-Type: application/json' \
+  -d '{"schema_version":"1","description":"edge cache profile","content":{"cache_ttl_seconds":600,"max_connections":50000,"origin_base_url":"https://origin.example.com","purge_on_update":true}}'
+
+# 将 <version> 替换为创建响应中的版本号
+curl -sS -X POST http://127.0.0.1:8080/api/v1/configs/<version>/validate \
+  -H 'Authorization: Bearer <admin-token>'
+
+curl -sS -X POST http://127.0.0.1:8080/api/v1/configs/<version>/publish \
+  -H 'Authorization: Bearer <admin-token>' \
+  -H 'Content-Type: application/json' \
+  -d '{"target_node_ids":["edge-001","edge-002"],"batch_size":1}'
+```
+
+发布请求需要显式提供目标节点列表和 batch_size。目标节点在发布时冻结；首批分配后，Agent 逐个拉取并应用。当前批全部 Applied 后服务端才分配下一批。Rejected 会将 rollout 标记为 Failed 并停止后续批次。
+
+### Agent 本地配置
+
+Agent 会在 heartbeat 响应包含非零 desired_config_version 时拉取配置，不需要独立常驻轮询请求。默认文件为 `data/agent-config-<node_id>.json`，也可通过 `AGENT_CONFIG_PATH` 指定：
+
+```bash
+export AGENT_CONFIG_PATH='./data/edge-001-config.json'
+go run ./cmd/agent
+```
+
+本地文件包括 version、checksum 和 content。只有新版本完成 Schema 与 checksum 校验，并成功原子替换文件后，Agent 才发送 Applied 回执。相同版本、相同 checksum 按幂等成功处理；低版本拒绝覆盖；相同版本不同 checksum 作为冲突拒绝。
+
+### 查询、暂停和回滚
+
+```bash
+# rollout 进度及冻结目标明细
+curl -sS http://127.0.0.1:8080/api/v1/rollouts/<rollout-id> \
+  -H 'Authorization: Bearer <admin-token>'
+
+# 指定版本的节点应用汇总
+curl -sS http://127.0.0.1:8080/api/v1/configs/<version>/applications \
+  -H 'Authorization: Bearer <admin-token>'
+
+# 暂停：已分配目标仍可完成，但不会再分配下一批
+curl -sS -X POST http://127.0.0.1:8080/api/v1/rollouts/<rollout-id>/pause \
+  -H 'Authorization: Bearer <admin-token>'
+
+# 回滚来源必须是 Published 快照；操作会创建更高版本及一个新 rollout
+curl -sS -X POST http://127.0.0.1:8080/api/v1/configs/<source-version>/rollback \
+  -H 'Authorization: Bearer <admin-token>' \
+  -H 'Content-Type: application/json' \
+  -d '{"target_node_ids":["edge-001","edge-002"],"batch_size":1,"description":"rollback after validation failure"}'
+```
+
+回滚不是把节点的 applied/desired 版本减小，而是复制历史配置内容创建新快照，再按新版本发布。回滚接口按创建快照、校验、发布顺序执行；若发布阶段遇到目标节点冲突，新建的 Validated 快照会保留，可检查后再次发布，不会覆盖旧快照。
+
+### P2 验证命令
+
+```bash
+go test -count=1 ./...
+go test -race -count=1 ./...
+go build ./...
+```
+
+以上是代码与 SQLite/HTTP/Agent 自动化测试的覆盖范围；未声称已完成多机故障演练或生产容量验证。
