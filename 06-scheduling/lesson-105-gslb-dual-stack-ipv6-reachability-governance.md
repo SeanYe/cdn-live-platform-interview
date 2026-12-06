@@ -430,6 +430,7 @@ func (e Endpoint) Eligibility(now time.Time) AnswerEligibility {
 
 		PublishAAAA: e.IPv6.IsValid() &&
 			e.IPv6.Is6() &&
+			!e.IPv6.Is4In6() &&
 			e.V6Health.Eligible(now),
 	}
 }
