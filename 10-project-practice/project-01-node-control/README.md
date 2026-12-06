@@ -86,6 +86,8 @@ flowchart LR
 
 封装数据库访问和事务，不允许 Handler 直接拼接 SQL。状态变更、事件记录和版本推进应在同一事务内完成。
 
+SQLite 工程约束：启用外键约束；开发环境可启用 WAL，并设置有界的 busy timeout。所有数据库操作使用请求/任务 Context 和明确的超时；事务保持短小，不在事务中执行网络调用或配置下载。SQLite 同一时刻仍只有一个写事务，不把 WAL 误解为多写者并行；本地实验限定单机本地磁盘，不把 SQLite 文件放到多实例共享网络文件系统上。集成测试应覆盖写冲突、超时和事务回滚。
+
 ## 4. 核心数据模型
 
 ### Node
@@ -96,8 +98,11 @@ flowchart LR
 | region | string | 必填 |
 | isp | string | 可未知 |
 | agent_version | string | 版本信息 |
+| agent_session_id | string | 服务端签发的当前 Agent 会话标识；每次新的进程注册会话轮换 |
+| last_heartbeat_sequence | int64 | 当前会话最后接受的心跳序号；会话切换时重置 |
 | lifecycle_state | enum | Online/Suspect/Offline/Recovering |
 | last_heartbeat_at | timestamp | 服务端接收时间 |
+| recovery_healthy_since | timestamp, nullable | Recovering 阶段连续健康窗口的起点；离开 Recovering 或健康窗口中断时清空 |
 | registered_at | timestamp | 注册时间 |
 | desired_config_version | int64 | 控制面期望版本 |
 | applied_config_version | int64 | Agent 实际应用版本 |
@@ -114,7 +119,17 @@ flowchart LR
 - reason：有限枚举或受控短文本。
 - metadata：经过约束的 JSON 扩展信息。
 
-事件日志用于审计与排查，不作为唯一实时状态读取来源。
+事件日志用于审计与排查，不作为唯一实时状态读取来源。事件 reason 应采用有限枚举；metadata 必须限制字段、长度和敏感信息。
+
+### ConfigRollout
+
+- rollout_id：唯一灰度批次 ID。
+- config_version：本批次发布的不可变配置版本。
+- target_nodes：启动批次时冻结的目标节点集合，便于复现实验和准确统计进度。
+- status：Draft、Running、Paused、Completed、Failed、Cancelled。
+- created_at、started_at、finished_at：服务端时间。
+
+配置快照与发布批次分离：同一快照可被不同批次引用；节点应用结果按 node_id + config_version 聚合，单次重试可另记 attempt，不覆盖审计历史。
 
 ### ConfigSnapshot
 
@@ -123,8 +138,7 @@ flowchart LR
 - content：不可变 JSON 快照。
 - checksum：内容摘要。
 - created_at、created_by、description。
-- rollout_id：所属灰度批次（可空）。
-- status：Draft、Validated、Published、RolledBack。
+- status：Draft、Validated、Published。已发布快照不可变；回滚不修改历史快照状态，而是创建一个新的版本。
 
 ### ConfigApplication
 
@@ -156,17 +170,29 @@ stateDiagram-v2
 ```
 
 实现约束：
-- T_offline 必须大于 T_suspect；参数可配置并在启动时校验。
+- T_offline 必须大于 T_suspect；另定义 T_recover（连续健康窗口）和 T_recover_heartbeat_gap（恢复期间允许的最大心跳间隔），所有参数可配置并在启动时校验。
 - 所有判定使用控制服务的接收时间，不信任 Agent 本地时钟作为超时依据。
-- 心跳请求应幂等；重复心跳不得重复生成无意义状态事件。
+- 只有当前 agent_session_id 且序号严格大于 last_heartbeat_sequence 的心跳才是有效心跳；重复/乱序/旧会话请求不得刷新心跳时间。
+- 节点从 Offline 收到有效心跳时进入 Recovering；只有 health.status=healthy 的有效心跳才启动或延续 recovery_healthy_since。unknown 会中断连续健康窗口；unhealthy 使节点回到 Offline。满足 `now - recovery_healthy_since >= T_recover`，且最近心跳未超过 T_recover_heartbeat_gap，才转为 Online。
 - 状态转换需要在数据库事务内进行，并记录 from/to/reason。
 - 后台扫描器应分页处理，避免一次扫描锁住全部节点。
-- 状态转换必须带当前状态条件更新，避免扫描器与心跳 Handler 竞争时发生倒退。
-- 进程重启后从持久化状态和 last_heartbeat_at 重新计算，不依赖内存定时器状态。
+- 扫描器更新状态时，SQL 条件必须同时校验 node_id、观察到的 lifecycle_state 和 `last_heartbeat_at <= cutoff`；只有受影响行数为 1 才写入对应状态事件。这样并发心跳刷新时间后，旧扫描结果不会把节点误判为离线。
+- 心跳事务应原子更新序号、接收时间、恢复窗口字段和必要状态转换。与扫描器使用同一数据库事务/条件更新约束。
+- 进程重启后从持久化状态、当前会话和 last_heartbeat_at 重新计算，不依赖内存定时器状态。
 
 ## 6. API 契约草案
 
 所有接口使用 JSON；时间统一 RFC 3339 UTC；错误响应使用稳定 error_code，不将内部堆栈返回客户端。
+
+### 身份认证与会话
+
+- Agent API（注册、心跳、配置拉取、应用上报）使用预先配置的节点级 Bearer 凭证；`node_id` 只是资源标识，不是身份凭证。管理 API 使用独立的管理员凭证，不能复用 Agent 凭证。
+- 凭证通过环境变量或本地 secret 文件注入，不提交到仓库、不写入日志；服务默认仅监听 loopback。需要跨主机访问时必须通过 TLS 传输，不把本地实验认证方案描述为生产级 PKI。
+- 注册请求携带 `registration_id`（一次进程启动生成的 UUID）。相同 `registration_id` 的重试必须返回原注册结果，不得再次轮换会话；新的注册 ID 才创建新 `agent_session_id` 并使旧会话失效。服务端应保留注册幂等记录，确保迟到的旧注册重试不会重新激活旧会话。
+- 成功注册后，服务端返回 `agent_session_id`。后续心跳必须携带该会话 ID；只有当前会话的心跳可推进序号和刷新 `last_heartbeat_at`。
+- `sequence` 在单个会话内从 1 开始严格递增。服务端仅接受 `sequence > last_heartbeat_sequence`；重复或乱序请求返回稳定的 stale-heartbeat 错误，且不得刷新心跳时间。网络重试复用原序号；序号允许跳号，不要求连续。会话 ID 不匹配的请求不得改变节点状态。
+
+当前规格为本地实验的最小身份边界，不代表生产环境的证书轮换、设备证明或完整密钥生命周期方案。
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
@@ -185,10 +211,23 @@ stateDiagram-v2
 | GET | /readyz | 依赖就绪 |
 | GET | /metrics | Prometheus 指标 |
 
+### 注册响应示例
+
+```json
+{
+  "node_id": "edge-001",
+  "agent_session_id": "server-issued-session-id",
+  "heartbeat_interval_seconds": 5
+}
+```
+
+`registration_id` 由 Agent 在一次进程启动时生成；同一次注册的网络重试复用该 ID。新进程使用新的 ID，获得新的会话标识。
+
 ### 心跳请求示例
 
 ```json
 {
+  "agent_session_id": "server-issued-session-id",
   "agent_version": "0.1.0",
   "sequence": 42,
   "applied_config_version": 7,
@@ -223,8 +262,8 @@ sequence 仅用于识别同一 Agent 会话内的重复/乱序心跳，不作为
 4. 创建 rollout，确定目标节点集合或分组。
 5. 节点拉取期望版本及 checksum。
 6. Agent 下载完整快照并验证 schema/checksum。
-7. Agent 在本地构造新配置，成功后通过原子指针切换生效。
-8. Agent 回报 Applied 或 Rejected，控制面记录结果。
+7. Agent 在本地构造新配置，成功后进入单写者/互斥的应用临界区，再次比较待应用版本与当前生效版本：低版本直接丢弃；相同版本且 checksum 相同按幂等成功处理；相同版本但 checksum 不同视为完整性冲突；只有更高版本才允许原子切换。
+8. Agent 仅在原子切换成功后回报 Applied；Rejected 或被判定为过期的下载不得更新本地生效版本。控制面记录结果。
 9. 观察应用率和错误指标，达到阈值后扩大灰度；异常则暂停并回滚期望版本。
 
 关键语义：
@@ -254,14 +293,14 @@ sequence 仅用于识别同一 Agent 会话内的重复/乱序心跳，不作为
 | 指标 | 类型 | 标签 |
 |---|---|---|
 | node_heartbeat_requests_total | Counter | result |
-| node_state_transitions_total | Counter | from_state, to_state, reason |
+| node_state_transitions_total | Counter | from_state, to_state, reason（有限枚举） |
 | node_last_heartbeat_age_seconds | Gauge | region, lifecycle_state |
 | node_config_apply_total | Counter | result |
 | node_config_apply_duration_seconds | Histogram | result |
 | config_rollout_nodes | Gauge | rollout_status |
-| control_api_requests_total | Counter | method, route, status_class |
+| control_api_requests_total | Counter | method, route（固定路由模板，不含 node_id 等路径参数）, status_class |
 
-禁止将 node_id、请求 ID、原始错误文本作为 Prometheus 标签。节点级细节通过查询 API、结构化日志或事件记录获取。
+禁止将 node_id、请求 ID、原始错误文本或自由文本 reason 作为 Prometheus 标签。所有标签值必须来自有限枚举或受控维度；节点级细节通过查询 API、结构化日志或事件记录获取。
 
 结构化日志应包含 trace_id/request_id、node_id（日志字段而非指标标签）、operation、result、config_version 和受控 error_code；不得记录认证凭据或完整敏感配置。
 
