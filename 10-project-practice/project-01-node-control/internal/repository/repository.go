@@ -4,25 +4,27 @@ import (
 	"context"
 	"errors"
 	"time"
-	"github.com/SeanYe/cdn-live-platform-interview/10-project-practice/project-01-node-control/internal/domain")
+
+	"github.com/SeanYe/cdn-live-platform-interview/10-project-practice/project-01-node-control/internal/domain"
+)
 
 var (
-	ErrNotFound = errrors.New("node not found")
-	ErrConflict = errrors.New("resource conflict")
+	ErrNotFound = errors.New("node not found")
+	ErrConflict = errors.New("resource conflict")
 )
 
 type RegisterNodeParams struct {
-	NodeID       string
-	Region       string
-	ISP          string
-	AgentVersion  string
+	NodeID         string
+	Region         string
+	ISP            string
+	AgentVersion   string
 	RegistrationID string
-	Now          time.Time
+	Now            time.Time
 }
 
 type RegisterNodeResult struct {
 	Node      domain.Node
-	SessionID  string
+	SessionID string
 	Replayed  bool
 }
 
