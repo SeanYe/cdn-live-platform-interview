@@ -190,6 +190,8 @@ Go 网络库通常将非阻塞 socket 与 runtime netpoller 配合：IO 尚未�
 - netpoller 不替代连接数、FD、缓冲区、超时和背压治理。
 - CPU 密集任务不会因为使用 netpoller 自动变快。
 
+**课程边界：**本课从 Go Runtime 内部解释 pollDesc、netpoller、G/P/M 与 scheduler 的协作；Linux Socket、epoll 的就绪通知语义和 TCP 连接队列由 [网络第二十六课](../03-network/lesson-26-linux-network-io-and-socket-programming.md)负责。本课不展开 NIC DMA、NAPI 和 RSS 等硬件/驱动路径，该部分归 [Linux 第五十六课](../05-linux/lesson-56-linux-nic-rx-tx-napi-softirq-rss-high-pps.md)。讨论服务容量、连接池和应用层背压时，进一步转到第三十课。
+
 ## 5. Go 内存分配器
 
 ### 5.1 分层模型
