@@ -114,6 +114,8 @@ func TestMigrationIsSafeToReopen(t *testing.T) {
 
 
 func heartbeatParams(nodeID, sessionID string, sequence int64, status string, now time.Time) repository.HeartbeatParams {
+	cpu := 0.32
+	connections := int64(120)
 	return repository.HeartbeatParams{
 		NodeID: nodeID,
 		SessionID: sessionID,
@@ -121,6 +123,8 @@ func heartbeatParams(nodeID, sessionID string, sequence int64, status string, no
 		AgentVersion: "0.2.0",
 		AppliedConfigVersion: 7,
 		HealthStatus: status,
+		CPUUtilization: &cpu,
+		ActiveConnections: &connections,
 		Now: now,
 		RecoveryWindow: 10 * time.Second,
 		RecoveryHeartbeatGap: 5 * time.Second,
@@ -149,7 +153,9 @@ func TestHeartbeatSequenceAndSessionFencing(t *testing.T) {
 	firstAt := base.Add(time.Second)
 	first, err := s.Heartbeat(ctx, heartbeatParams(registration.NodeID, registered.SessionID, 9, domain.HealthHealthy, firstAt))
 	if err != nil { t.Fatalf("accept first heartbeat: %v", err) }
-	if first.Node.LastHeartbeatSequence != 9 || first.Node.HealthStatus != domain.HealthHealthy {
+	if first.Node.LastHeartbeatSequence != 9 || first.Node.HealthStatus != domain.HealthHealthy ||
+		first.Node.CPUUtilization == nil || *first.Node.CPUUtilization != 0.32 ||
+		first.Node.ActiveConnections == nil || *first.Node.ActiveConnections != 120 {
 		t.Fatalf("heartbeat fields were not persisted: %+v", first.Node)
 	}
 
@@ -315,8 +321,12 @@ func TestMigrationUpgradesExistingVersionOneDatabase(t *testing.T) {
 	defer upgraded.Close()
 	var version int
 	if err := upgraded.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil { t.Fatal(err) }
-	if version != 2 { t.Fatalf("schema version=%d want 2", version) }
-	var healthColumn int
+	if version != 3 { t.Fatalf("schema version=%d want 3", version) }
+	var healthColumn, cpuColumn, connectionsColumn int
 	if err := upgraded.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('nodes') WHERE name='health_status'").Scan(&healthColumn); err != nil { t.Fatal(err) }
-	if healthColumn != 1 { t.Fatalf("health_status column count=%d want 1", healthColumn) }
+	if err := upgraded.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('nodes') WHERE name='cpu_utilization'").Scan(&cpuColumn); err != nil { t.Fatal(err) }
+	if err := upgraded.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('nodes') WHERE name='active_connections'").Scan(&connectionsColumn); err != nil { t.Fatal(err) }
+	if healthColumn != 1 || cpuColumn != 1 || connectionsColumn != 1 {
+		t.Fatalf("migrated columns health=%d cpu=%d active_connections=%d, want all 1", healthColumn, cpuColumn, connectionsColumn)
+	}
 }
