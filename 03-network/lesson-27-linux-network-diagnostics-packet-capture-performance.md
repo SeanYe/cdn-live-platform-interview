@@ -2,6 +2,8 @@
 
 > 目标：建立从应用症状到网卡、内核协议栈、TCP 连接和链路质量的分层排障方法；能够使用 ip、ss、tcpdump、ethtool、nstat、iperf3 等工具验证假设，而不是凭单一指标下结论。
 
+**本课边界：**本课主责是工具使用、分层取证和跨层指标关联；Socket/epoll 与 TCP 连接队列机制见[第二十六课](lesson-26-linux-network-io-and-socket-programming.md)。本课会读取网卡驱动计数器、Ring、RSS 和 softirq 等证据，但 NIC DMA、NAPI、RSS/RPS/RFS/XPS 的内部处理路径见 [Linux 第五十六课](../05-linux/lesson-56-linux-nic-rx-tx-napi-softirq-rss-high-pps.md)；CPU run queue、IRQ affinity、NUMA 和 cgroup throttling 的机制见 [Linux 第五十七课](../05-linux/lesson-57-linux-cpu-scheduler-cfs-eevdf-affinity-numa-cgroup.md)。遇到具体故障时按证据链跨课程引用，不重复定义同一机制。
+
 ## 1. 本课知识地图
 
 - 网络故障分层：应用、Socket、TCP/UDP、IP、路由、链路、网卡。
