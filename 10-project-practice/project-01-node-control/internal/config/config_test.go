@@ -12,7 +12,7 @@ func TestValidateLoopbackAddress(t *testing.T) {
 	invalid := []string{"0.0.0.0:8080", ":8080", "192.0.2.1:8080", "not-an-address"}
 	for _, address := range invalid {
 		if err := validateLoopbackAddress(address); err == nil {
-			t.Error("validateLoopbackAddress(%q) unexpectedly succeeded", address)
+			t.Errorf("validateLoopbackAddress(%q) unexpectedly succeeded", address)
 		}
 	}
 }
