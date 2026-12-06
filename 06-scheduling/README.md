@@ -47,6 +47,7 @@
 - [第一百零四课：GSLB 调度系统的成本感知与多目标优化](lesson-104-gslb-cost-aware-multi-objective-optimization.md)：深入固定/边际/阶梯/峰值成本模型、流量方向与计量口径、缓存和回源成本、成本归因与账单对账、硬约束过滤、Pareto/ε-constraint/分层优化、在线成本信号治理及安全迁移。
 
 - [第一百零五课：GSLB 双栈调度与 IPv6 可达性治理](lesson-105-gslb-dual-stack-ipv6-reachability-governance.md)：深入 A/AAAA 独立健康视图、IPv6 多地域/运营商实测、前缀与 PMTU 故障、双栈容量约束、RFC 6724/8305 客户端地址选择、DNS64/NAT64/464XLAT、地址族局部降级及真实连接归因。
+- [第一百零六课：GSLB Anycast 与 BGP 路由层流量调度](lesson-106-gslb-anycast-bgp-routing-traffic-steering.md)：深入 Anycast catchment、DNS GSLB 与路由层协同、服务健康联动宣告、前缀覆盖与 RPKI/ROA、BGP 属性和上游社区、维护排空、故障收敛、N-1 容量承接及路由可观测性。
 
 ## 学习目标
 
