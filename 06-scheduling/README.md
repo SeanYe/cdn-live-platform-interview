@@ -40,6 +40,7 @@
 - [第九十八课：GSLB 调度系统的 DNS 协议工程与权威解析服务设计](lesson-98-authoritative-dns-protocol-engineering-service-design.md)：深入 DNS 报文与 RCODE 语义、名称压缩解析、UDP/TCP、EDNS/TC、DNSSEC、Zone/SOA/负缓存、不可变快照原子发布、Go 并发模型、热点保护、安全治理与协议测试。
 - [第九十九课：DNS 缓存体系与解析链路性能治理](lesson-99-dns-cache-hierarchy-performance-governance.md)：深入客户端/递归/权威缓存层次、正负缓存、TTL 递减、RFC 8767 Serve-Stale、ECS 与 DNSSEC 缓存隔离、热点与缓存击穿、随机子域名防护、权威查询容量和真实流量收敛观测。
 - [第一百课：DNS 调度的多运营商、多地域实测与解析质量评估](lesson-100-dns-multi-isp-multi-region-measurement-quality-evaluation.md)：深入多地域/运营商探测点、递归解析器识别、缓存行为差异、DNS 答案质量、实际连接与 PoP 归因、真实用户遥测、策略效果评估和故障诊断。
+- [第一百零一课：GSLB 调度策略与真实用户体验的闭环优化](lesson-101-gslb-real-user-experience-feedback-optimization.md)：深入 RUM 数据质量、体验指标体系、策略版本归因、样本偏差与抗噪聚合、硬约束下的体验评分、反馈控制稳定性、多控制器仲裁、灰度与安全回滚。
 
 ## 学习目标
 
