@@ -533,12 +533,16 @@ var (
 )
 
 type AuthorityProof struct {
-	ClusterID   string
-	LeaderID    string
-	Epoch       uint64
-	CommitIndex uint64
-	QuorumOK    bool
-	ValidUntil  time.Time
+	ClusterID       string
+	LeaderID        string
+	Epoch           uint64
+	CommitIndex     uint64
+	CommandID       string
+	ResourceKey     string
+	Revision        uint64
+	DesiredHash     string
+	QuorumOK        bool
+	ValidUntil      time.Time
 }
 
 type Command struct {
@@ -553,19 +557,21 @@ type Command struct {
 }
 
 type Accepted struct {
-	IdempotencyKey string
-	ResourceKey    string
-	Epoch          uint64
-	Revision       uint64
-	DesiredHash    string
-	CommandID      string
+	ResourceKey string
+	Revision    uint64
+	DesiredHash string
+	CommandID   string
+}
+
+type ResourceState struct {
+	Revision    uint64
+	DesiredHash string
 }
 
 type GatewayState struct {
 	ClusterID     string
 	MaxEpoch      uint64
-	Revision      uint64
-	DesiredHash   string
+	Resources     map[string]ResourceState
 	AcceptedByKey map[string]Accepted
 }
 
@@ -578,73 +584,84 @@ func NewGateway(clusterID string) *Gateway {
 	return &Gateway{
 		state: GatewayState{
 			ClusterID:     clusterID,
+			Resources:     make(map[string]ResourceState),
 			AcceptedByKey: make(map[string]Accepted),
 		},
 	}
 }
 
-// Accept validates a command before the device adapter is allowed to apply it.
-// Production must persist the epoch and command record atomically.
-func (g *Gateway) Accept(proof AuthorityProof, cmd Command, now time.Time) error {
+// Accept returns applied=false for an already satisfied logical command.
+// Production must persist epoch, resource revision and command record atomically.
+func (g *Gateway) Accept(proof AuthorityProof, cmd Command, now time.Time) (applied bool, err error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
 	if proof.ClusterID == "" || proof.ClusterID != g.state.ClusterID ||
 		proof.LeaderID == "" || !proof.QuorumOK ||
 		proof.Epoch == 0 || proof.CommitIndex == 0 ||
-		!now.Before(proof.ValidUntil) {
-		return ErrNoAuthority
+		!now.Before(proof.ValidUntil) ||
+		proof.CommandID != cmd.ID ||
+		proof.ResourceKey != cmd.ResourceKey ||
+		proof.Revision != cmd.Revision ||
+		proof.DesiredHash != cmd.DesiredHash {
+		return false, ErrNoAuthority
 	}
 	if cmd.ID == "" || cmd.IdempotencyKey == "" ||
 		cmd.ResourceKey == "" || cmd.DesiredHash == "" ||
 		cmd.Epoch == 0 || cmd.CommitIndex == 0 || cmd.Revision == 0 {
-		return ErrNoAuthority
+		return false, ErrNoAuthority
 	}
 	if cmd.ExpiresAt.IsZero() || !now.Before(cmd.ExpiresAt) {
-		return ErrExpiredCommand
+		return false, ErrExpiredCommand
 	}
 	if cmd.Epoch != proof.Epoch || cmd.CommitIndex > proof.CommitIndex {
-		return ErrNoAuthority
+		return false, ErrNoAuthority
 	}
 
 	if old, ok := g.state.AcceptedByKey[cmd.IdempotencyKey]; ok {
-		if old.ResourceKey != cmd.ResourceKey || old.Epoch != cmd.Epoch ||
-			old.Revision != cmd.Revision || old.DesiredHash != cmd.DesiredHash {
-			return ErrIdempotencyReuse
+		if old.ResourceKey != cmd.ResourceKey || old.Revision != cmd.Revision ||
+			old.DesiredHash != cmd.DesiredHash {
+			return false, ErrIdempotencyReuse
 		}
-		return nil
+		return false, nil
 	}
 
 	if cmd.Epoch < g.state.MaxEpoch {
-		return ErrStaleEpoch
+		return false, ErrStaleEpoch
 	}
-	if cmd.Epoch == g.state.MaxEpoch && cmd.Revision < g.state.Revision {
-		return ErrStaleRevision
+	resource := g.state.Resources[cmd.ResourceKey]
+	if cmd.Revision < resource.Revision {
+		return false, ErrStaleRevision
 	}
-	if cmd.Epoch == g.state.MaxEpoch && cmd.Revision == g.state.Revision &&
-		g.state.DesiredHash != "" && cmd.DesiredHash != g.state.DesiredHash {
-		return ErrConflictingReplay
+	if cmd.Revision == resource.Revision && resource.DesiredHash != "" &&
+		cmd.DesiredHash != resource.DesiredHash {
+		return false, ErrConflictingReplay
 	}
 
 	if cmd.Epoch > g.state.MaxEpoch {
 		g.state.MaxEpoch = cmd.Epoch
-		g.state.Revision = 0
-		g.state.DesiredHash = ""
 	}
-	if cmd.Revision > g.state.Revision {
-		g.state.Revision = cmd.Revision
-		g.state.DesiredHash = cmd.DesiredHash
+	if cmd.Revision == resource.Revision && resource.DesiredHash == cmd.DesiredHash {
+		g.state.AcceptedByKey[cmd.IdempotencyKey] = Accepted{
+			ResourceKey: cmd.ResourceKey,
+			Revision:    cmd.Revision,
+			DesiredHash: cmd.DesiredHash,
+			CommandID:   cmd.ID,
+		}
+		return false, nil
 	}
 
-	g.state.AcceptedByKey[cmd.IdempotencyKey] = Accepted{
-		IdempotencyKey: cmd.IdempotencyKey,
-		ResourceKey:    cmd.ResourceKey,
-		Epoch:          cmd.Epoch,
-		Revision:       cmd.Revision,
-		DesiredHash:    cmd.DesiredHash,
-		CommandID:      cmd.ID,
+	g.state.Resources[cmd.ResourceKey] = ResourceState{
+		Revision:    cmd.Revision,
+		DesiredHash: cmd.DesiredHash,
 	}
-	return nil
+	g.state.AcceptedByKey[cmd.IdempotencyKey] = Accepted{
+		ResourceKey: cmd.ResourceKey,
+		Revision:    cmd.Revision,
+		DesiredHash: cmd.DesiredHash,
+		CommandID:   cmd.ID,
+	}
+	return true, nil
 }
 
 func (g *Gateway) Snapshot() GatewayState {
@@ -652,6 +669,10 @@ func (g *Gateway) Snapshot() GatewayState {
 	defer g.mu.Unlock()
 
 	copyState := g.state
+	copyState.Resources = make(map[string]ResourceState, len(g.state.Resources))
+	for k, v := range g.state.Resources {
+		copyState.Resources[k] = v
+	}
 	copyState.AcceptedByKey = make(map[string]Accepted, len(g.state.AcceptedByKey))
 	for k, v := range g.state.AcceptedByKey {
 		copyState.AcceptedByKey[k] = v
@@ -672,14 +693,6 @@ import (
 )
 
 func fixture(now time.Time) (AuthorityProof, Command) {
-	proof := AuthorityProof{
-		ClusterID: "bgp-control-prod",
-		LeaderID: "region-b",
-		Epoch: 12,
-		CommitIndex: 8801,
-		QuorumOK: true,
-		ValidUntil: now.Add(time.Minute),
-	}
 	cmd := Command{
 		ID: "cmd-72",
 		IdempotencyKey: "policy-a/rev-72",
@@ -690,6 +703,18 @@ func fixture(now time.Time) (AuthorityProof, Command) {
 		DesiredHash: "sha256:desired-72",
 		ExpiresAt: now.Add(30 * time.Second),
 	}
+	proof := AuthorityProof{
+		ClusterID: "bgp-control-prod",
+		LeaderID: "region-b",
+		Epoch: 12,
+		CommitIndex: 8801,
+		CommandID: cmd.ID,
+		ResourceKey: cmd.ResourceKey,
+		Revision: cmd.Revision,
+		DesiredHash: cmd.DesiredHash,
+		QuorumOK: true,
+		ValidUntil: now.Add(time.Minute),
+	}
 	return proof, cmd
 }
 
@@ -697,11 +722,13 @@ func TestAcceptCurrentCommand(t *testing.T) {
 	now := time.Now()
 	proof, cmd := fixture(now)
 	g := NewGateway("bgp-control-prod")
-	if err := g.Accept(proof, cmd, now); err != nil {
-		t.Fatal(err)
+	applied, err := g.Accept(proof, cmd, now)
+	if err != nil || !applied {
+		t.Fatalf("want newly applied command, applied=%v err=%v", applied, err)
 	}
 	s := g.Snapshot()
-	if s.MaxEpoch != 12 || s.Revision != 72 || s.DesiredHash != cmd.DesiredHash {
+	resource := s.Resources[cmd.ResourceKey]
+	if s.MaxEpoch != 12 || resource.Revision != 72 || resource.DesiredHash != cmd.DesiredHash {
 		t.Fatalf("unexpected gateway state: %+v", s)
 	}
 }
@@ -719,10 +746,13 @@ func TestRejectOldEpoch(t *testing.T) {
 	newProof := proof
 	newProof.Epoch = 13
 	newProof.CommitIndex = 8810
-	if err := g.Accept(newProof, newer, now); err != nil {
+	newProof.CommandID = newer.ID
+	newProof.Revision = newer.Revision
+	newProof.DesiredHash = newer.DesiredHash
+	if _, err := g.Accept(newProof, newer, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.Accept(proof, cmd, now); !errors.Is(err, ErrStaleEpoch) {
+	if _, err := g.Accept(proof, cmd, now); !errors.Is(err, ErrStaleEpoch) {
 		t.Fatalf("want ErrStaleEpoch, got %v", err)
 	}
 }
@@ -731,7 +761,7 @@ func TestRejectOldRevisionWithinEpoch(t *testing.T) {
 	now := time.Now()
 	proof, cmd := fixture(now)
 	g := NewGateway("bgp-control-prod")
-	if err := g.Accept(proof, cmd, now); err != nil {
+	if _, err := g.Accept(proof, cmd, now); err != nil {
 		t.Fatal(err)
 	}
 	older := cmd
@@ -739,7 +769,11 @@ func TestRejectOldRevisionWithinEpoch(t *testing.T) {
 	older.IdempotencyKey = "policy-a/rev-71"
 	older.Revision = 71
 	older.DesiredHash = "sha256:desired-71"
-	if err := g.Accept(proof, older, now); !errors.Is(err, ErrStaleRevision) {
+	oldProof := proof
+	oldProof.CommandID = older.ID
+	oldProof.Revision = older.Revision
+	oldProof.DesiredHash = older.DesiredHash
+	if _, err := g.Accept(oldProof, older, now); !errors.Is(err, ErrStaleRevision) {
 		t.Fatalf("want ErrStaleRevision, got %v", err)
 	}
 }
@@ -748,13 +782,11 @@ func TestSameIdempotencyKeyIsSafeRetry(t *testing.T) {
 	now := time.Now()
 	proof, cmd := fixture(now)
 	g := NewGateway("bgp-control-prod")
-	if err := g.Accept(proof, cmd, now); err != nil {
-		t.Fatal(err)
+	if applied, err := g.Accept(proof, cmd, now); err != nil || !applied {
+		t.Fatalf("first apply failed: applied=%v err=%v", applied, err)
 	}
-	retry := cmd
-	retry.ID = "cmd-72-retry"
-	if err := g.Accept(proof, retry, now); err != nil {
-		t.Fatalf("same logical command should be idempotent: %v", err)
+	if applied, err := g.Accept(proof, cmd, now); err != nil || applied {
+		t.Fatalf("retry should be recognized without reapplying: applied=%v err=%v", applied, err)
 	}
 }
 
@@ -762,12 +794,14 @@ func TestIdempotencyKeyCannotChangePayload(t *testing.T) {
 	now := time.Now()
 	proof, cmd := fixture(now)
 	g := NewGateway("bgp-control-prod")
-	if err := g.Accept(proof, cmd, now); err != nil {
+	if _, err := g.Accept(proof, cmd, now); err != nil {
 		t.Fatal(err)
 	}
 	reused := cmd
 	reused.DesiredHash = "sha256:other"
-	if err := g.Accept(proof, reused, now); !errors.Is(err, ErrIdempotencyReuse) {
+	otherProof := proof
+	otherProof.DesiredHash = reused.DesiredHash
+	if _, err := g.Accept(otherProof, reused, now); !errors.Is(err, ErrIdempotencyReuse) {
 		t.Fatalf("want ErrIdempotencyReuse, got %v", err)
 	}
 }
@@ -777,7 +811,7 @@ func TestRejectNoQuorumProof(t *testing.T) {
 	proof, cmd := fixture(now)
 	proof.QuorumOK = false
 	g := NewGateway("bgp-control-prod")
-	if err := g.Accept(proof, cmd, now); !errors.Is(err, ErrNoAuthority) {
+	if _, err := g.Accept(proof, cmd, now); !errors.Is(err, ErrNoAuthority) {
 		t.Fatalf("want ErrNoAuthority, got %v", err)
 	}
 }
@@ -787,7 +821,7 @@ func TestRejectExpiredCommand(t *testing.T) {
 	proof, cmd := fixture(now)
 	cmd.ExpiresAt = now
 	g := NewGateway("bgp-control-prod")
-	if err := g.Accept(proof, cmd, now); !errors.Is(err, ErrExpiredCommand) {
+	if _, err := g.Accept(proof, cmd, now); !errors.Is(err, ErrExpiredCommand) {
 		t.Fatalf("want ErrExpiredCommand, got %v", err)
 	}
 }
@@ -797,7 +831,7 @@ func TestRejectUncommittedIndex(t *testing.T) {
 	proof, cmd := fixture(now)
 	cmd.CommitIndex = proof.CommitIndex + 1
 	g := NewGateway("bgp-control-prod")
-	if err := g.Accept(proof, cmd, now); !errors.Is(err, ErrNoAuthority) {
+	if _, err := g.Accept(proof, cmd, now); !errors.Is(err, ErrNoAuthority) {
 		t.Fatalf("want ErrNoAuthority, got %v", err)
 	}
 }
@@ -806,14 +840,17 @@ func TestRejectSameRevisionDifferentTarget(t *testing.T) {
 	now := time.Now()
 	proof, cmd := fixture(now)
 	g := NewGateway("bgp-control-prod")
-	if err := g.Accept(proof, cmd, now); err != nil {
+	if _, err := g.Accept(proof, cmd, now); err != nil {
 		t.Fatal(err)
 	}
 	conflict := cmd
 	conflict.ID = "cmd-conflict"
 	conflict.IdempotencyKey = "policy-a/rev-72-conflict"
 	conflict.DesiredHash = "sha256:different"
-	if err := g.Accept(proof, conflict, now); !errors.Is(err, ErrConflictingReplay) {
+	conflictProof := proof
+	conflictProof.CommandID = conflict.ID
+	conflictProof.DesiredHash = conflict.DesiredHash
+	if _, err := g.Accept(conflictProof, conflict, now); !errors.Is(err, ErrConflictingReplay) {
 		t.Fatalf("want ErrConflictingReplay, got %v", err)
 	}
 }
@@ -823,10 +860,36 @@ func TestRejectExpiredAuthorityProof(t *testing.T) {
 	proof, cmd := fixture(now)
 	proof.ValidUntil = now
 	g := NewGateway("bgp-control-prod")
-	if err := g.Accept(proof, cmd, now); !errors.Is(err, ErrNoAuthority) {
+	if _, err := g.Accept(proof, cmd, now); !errors.Is(err, ErrNoAuthority) {
 		t.Fatalf("want ErrNoAuthority, got %v", err)
 	}
 }
+
+func TestRevisionIsScopedPerResource(t *testing.T) {
+	now := time.Now()
+	proof, cmd := fixture(now)
+	g := NewGateway("bgp-control-prod")
+	if _, err := g.Accept(proof, cmd, now); err != nil {
+		t.Fatal(err)
+	}
+
+	other := cmd
+	other.ID = "cmd-other-resource"
+	other.IdempotencyKey = "policy-b/rev-4"
+	other.ResourceKey = "svc-b|198.51.100.0/24|provider-y|peer-2|pop-2"
+	other.Revision = 4
+	other.DesiredHash = "sha256:policy-b-rev-4"
+	otherProof := proof
+	otherProof.CommandID = other.ID
+	otherProof.ResourceKey = other.ResourceKey
+	otherProof.Revision = other.Revision
+	otherProof.DesiredHash = other.DesiredHash
+	applied, err := g.Accept(otherProof, other, now)
+	if err != nil || !applied {
+		t.Fatalf("resource-local revision was incorrectly blocked: applied=%v err=%v", applied, err)
+	}
+}
+
 ~~~
 
 ### 15.2 示例的边界与生产补充
