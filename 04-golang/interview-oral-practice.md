@@ -2526,7 +2526,7 @@ Offset 分页易理解、便于跳页，但大 Offset 可能扫描并丢弃大�
 
 ## Q125：Go net/http Handler 如何正确限制和解析 JSON 请求体？
 
-### 1 分钟口述版
+### 90 秒口述版
 
 Handler 应先限制请求体大小，再解析 JSON，并区分格式错误、字段校验错误和请求体超限。可使用 http.MaxBytesReader 限制字节数，识别 *http.MaxBytesError 并映射为 413；JSON Decoder 可启用 DisallowUnknownFields，但这属于 API 契约选择。第一次 Decode 成功后还应再次 Decode，要求得到 io.EOF，拒绝第二个 JSON 值或尾随垃圾。还要校验 Content-Type，使用 mime.ParseMediaType 处理参数，并明确是否支持 application/*+json。Go 1.27 新增 encoding/json/v2，其默认行为更严格，会拒绝无效 UTF-8 和 JSON 对象中的重复成员名；现有 encoding/json API 保持兼容语义。若网关、鉴权层和业务层使用不同解析器，应明确重复键、字段名匹配和未知字段策略，避免对同一请求产生不同解释。不要把所有 Decode 错误都映射为同一个 400，也不要忽略请求体关闭、读取超时和下游 Context 生命周期。
 
