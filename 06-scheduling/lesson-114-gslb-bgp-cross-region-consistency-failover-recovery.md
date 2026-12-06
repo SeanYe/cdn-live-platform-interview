@@ -536,8 +536,9 @@ type AuthorityProof struct {
 	ClusterID       string
 	LeaderID        string
 	Epoch           uint64
-	CommitIndex     uint64
-	CommandID       string
+	CommitIndex        uint64
+	CommandCommitIndex uint64
+	CommandID          string
 	ResourceKey     string
 	Revision        uint64
 	DesiredHash     string
@@ -599,7 +600,7 @@ func (g *Gateway) Accept(proof AuthorityProof, cmd Command, now time.Time) (newl
 
 	if proof.ClusterID == "" || proof.ClusterID != g.state.ClusterID ||
 		proof.LeaderID == "" || !proof.QuorumOK ||
-		proof.Epoch == 0 || proof.CommitIndex == 0 ||
+		proof.Epoch == 0 || proof.CommitIndex == 0 || proof.CommandCommitIndex == 0 ||
 		!now.Before(proof.ValidUntil) ||
 		proof.CommandID != cmd.ID ||
 		proof.ResourceKey != cmd.ResourceKey ||
@@ -615,8 +616,18 @@ func (g *Gateway) Accept(proof AuthorityProof, cmd Command, now time.Time) (newl
 	if cmd.ExpiresAt.IsZero() || !now.Before(cmd.ExpiresAt) {
 		return false, ErrExpiredCommand
 	}
-	if cmd.Epoch != proof.Epoch || cmd.CommitIndex > proof.CommitIndex {
+	if cmd.Epoch != proof.Epoch || cmd.CommitIndex != proof.CommandCommitIndex ||
+		cmd.CommitIndex > proof.CommitIndex {
 		return false, ErrNoAuthority
+	}
+
+	// A valid new epoch fences older writers even when this particular command
+	// is later rejected because its resource revision is stale.
+	if cmd.Epoch < g.state.MaxEpoch {
+		return false, ErrStaleEpoch
+	}
+	if cmd.Epoch > g.state.MaxEpoch {
+		g.state.MaxEpoch = cmd.Epoch
 	}
 
 	if old, ok := g.state.AcceptedByKey[cmd.IdempotencyKey]; ok {
@@ -627,9 +638,6 @@ func (g *Gateway) Accept(proof AuthorityProof, cmd Command, now time.Time) (newl
 		return false, nil
 	}
 
-	if cmd.Epoch < g.state.MaxEpoch {
-		return false, ErrStaleEpoch
-	}
 	resource := g.state.Resources[cmd.ResourceKey]
 	if cmd.Revision < resource.Revision {
 		return false, ErrStaleRevision
@@ -639,9 +647,6 @@ func (g *Gateway) Accept(proof AuthorityProof, cmd Command, now time.Time) (newl
 		return false, ErrConflictingReplay
 	}
 
-	if cmd.Epoch > g.state.MaxEpoch {
-		g.state.MaxEpoch = cmd.Epoch
-	}
 	if cmd.Revision == resource.Revision && resource.DesiredHash == cmd.DesiredHash {
 		g.state.AcceptedByKey[cmd.IdempotencyKey] = Accepted{
 			ResourceKey: cmd.ResourceKey,
@@ -709,6 +714,7 @@ func fixture(now time.Time) (AuthorityProof, Command) {
 		LeaderID: "region-b",
 		Epoch: 12,
 		CommitIndex: 8801,
+		CommandCommitIndex: cmd.CommitIndex,
 		CommandID: cmd.ID,
 		ResourceKey: cmd.ResourceKey,
 		Revision: cmd.Revision,
@@ -747,6 +753,7 @@ func TestRejectOldEpoch(t *testing.T) {
 	newProof := proof
 	newProof.Epoch = 13
 	newProof.CommitIndex = 8810
+	newProof.CommandCommitIndex = newer.CommitIndex
 	newProof.CommandID = newer.ID
 	newProof.Revision = newer.Revision
 	newProof.DesiredHash = newer.DesiredHash
@@ -772,6 +779,7 @@ func TestRejectOldRevisionWithinEpoch(t *testing.T) {
 	older.DesiredHash = "sha256:desired-71"
 	oldProof := proof
 	oldProof.CommandID = older.ID
+	oldProof.CommandCommitIndex = older.CommitIndex
 	oldProof.Revision = older.Revision
 	oldProof.DesiredHash = older.DesiredHash
 	if _, err := g.Accept(oldProof, older, now); !errors.Is(err, ErrStaleRevision) {
@@ -850,9 +858,50 @@ func TestRejectSameRevisionDifferentTarget(t *testing.T) {
 	conflict.DesiredHash = "sha256:different"
 	conflictProof := proof
 	conflictProof.CommandID = conflict.ID
+	conflictProof.CommandCommitIndex = conflict.CommitIndex
 	conflictProof.DesiredHash = conflict.DesiredHash
 	if _, err := g.Accept(conflictProof, conflict, now); !errors.Is(err, ErrConflictingReplay) {
 		t.Fatalf("want ErrConflictingReplay, got %v", err)
+	}
+}
+
+func TestNewEpochFencesOldWriterEvenWhenCommandRevisionIsStale(t *testing.T) {
+	now := time.Now()
+	proof, cmd := fixture(now)
+	g := NewGateway("bgp-control-prod")
+	if _, err := g.Accept(proof, cmd, now); err != nil {
+		t.Fatal(err)
+	}
+	stale := cmd
+	stale.ID = "cmd-stale-rev"
+	stale.IdempotencyKey = "policy-a/stale-rev"
+	stale.Epoch = 13
+	stale.Revision = 71
+	stale.DesiredHash = "sha256:stale"
+	staleProof := proof
+	staleProof.Epoch = 13
+	staleProof.CommitIndex = 8810
+	staleProof.CommandCommitIndex = stale.CommitIndex
+	staleProof.CommandID = stale.ID
+	staleProof.Revision = stale.Revision
+	staleProof.DesiredHash = stale.DesiredHash
+	if _, err := g.Accept(staleProof, stale, now); !errors.Is(err, ErrStaleRevision) {
+		t.Fatalf("want ErrStaleRevision, got %v", err)
+	}
+	oldWriter := cmd
+	oldWriter.ID = "cmd-old-writer-other-key"
+	oldWriter.IdempotencyKey = "policy-b/old-writer"
+	oldWriter.ResourceKey = "svc-b|198.51.100.0/24|provider-y|peer-2|pop-2"
+	oldWriter.Revision = 4
+	oldWriter.DesiredHash = "sha256:old-writer"
+	oldProof := proof
+	oldProof.CommandID = oldWriter.ID
+	oldProof.ResourceKey = oldWriter.ResourceKey
+	oldProof.CommandCommitIndex = oldWriter.CommitIndex
+	oldProof.Revision = oldWriter.Revision
+	oldProof.DesiredHash = oldWriter.DesiredHash
+	if _, err := g.Accept(oldProof, oldWriter, now); !errors.Is(err, ErrStaleEpoch) {
+		t.Fatalf("want ErrStaleEpoch after new term fence, got %v", err)
 	}
 }
 
@@ -882,6 +931,7 @@ func TestRevisionIsScopedPerResource(t *testing.T) {
 	other.DesiredHash = "sha256:policy-b-rev-4"
 	otherProof := proof
 	otherProof.CommandID = other.ID
+	otherProof.CommandCommitIndex = other.CommitIndex
 	otherProof.ResourceKey = other.ResourceKey
 	otherProof.Revision = other.Revision
 	otherProof.DesiredHash = other.DesiredHash
