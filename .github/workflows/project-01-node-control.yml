@@ -1,0 +1,61 @@
+name: Project 01 Node Control
+
+on:
+  push:
+    paths:
+      - "10-project-practice/project-01-node-control/**"
+      - ".github/workflows/project-01-node-control.yml"
+  pull_request:
+    paths:
+      - "10-project-practice/project-01-node-control/**"
+      - ".github/workflows/project-01-node-control.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Unit tests, race detector, and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: 10-project-practice/project-01-node-control
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+          cache-dependency-path: 10-project-practice/project-01-node-control/go.mod
+      - name: Go environment
+        run: |
+          go version
+          go env GOTOOLCHAIN GOPATH
+      - name: Download dependencies
+        run: go mod download
+      - name: Unit tests
+        run: go test -count=1 ./...
+      - name: Race detector
+        run: go test -race -count=1 ./...
+      - name: Build
+        run: go build ./...
+
+      - name: Validate fault-injection scripts
+        run: |
+          bash -n scripts/fault-injection.sh
+          bash -n scripts/run-p3-ci-experiments.sh
+      - name: Validate Grafana dashboard JSON
+        run: python -m json.tool observability/grafana-dashboard.json > /dev/null
+      - name: Run real multi-process P3 fault experiments
+        env:
+          P3_EXPERIMENT_ARTIFACT_DIR: experiments/results/p3-ci
+          GITHUB_SHA: ${{ github.sha }}
+        run: bash scripts/run-p3-ci-experiments.sh
+      - name: Upload P3 experiment report and process logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-01-p3-multiprocess-experiments
+          path: 10-project-practice/project-01-node-control/experiments/results/p3-ci/
+          if-no-files-found: warn
+          retention-days: 30
