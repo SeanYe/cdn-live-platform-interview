@@ -36,6 +36,7 @@
 - [第九十四课：GSLB 调度系统容量自治与过载控制：全局预算、局部保护与级联故障治理](lesson-94-gslb-capacity-autonomy-overload-control-cascade-failure-governance.md)：深入多资源容量模型、全局/地域/节点/租户分层预算、故障承接余量、预算租约与 epoch、容量快照陈旧治理、准入控制、限流与负载削减、渐进切流和级联故障防护。
 - [第九十五课：GSLB 调度决策的在线自适应与反馈控制：权重动态调整、稳定性分析与防振荡设计](lesson-95-gslb-online-adaptive-feedback-control-stability.md)：深入多目标控制、真实流量反馈归因、DNS 缓存与连接复用延迟、EWMA、死区与滞回、PI 控制和积分抗饱和、多控制器仲裁、探索治理、灰度与回滚。
 - [第九十六课：GSLB 全局流量工程：流量整形、渐进迁移、热点分散与全局流量治理](lesson-96-gslb-global-traffic-engineering-shaping-migration-hotspot-governance.md)：深入 DNS/连接/请求/带宽流量模型、Token Bucket 与有界队列、迁移状态机和速率约束、热点分散与缓存局部性、多控制器仲裁、全局预算和真实流量观测。
+- [第九十七课：Multi-CDN 流量调度：供应商抽象、跨平台选路与故障治理](lesson-97-multi-cdn-traffic-steering-provider-abstraction-failover-cost-governance.md)：深入 Provider/Product/ServicePool 领域模型、供应商适配器与能力抽象、指标归一化、质量/容量/成本联合选路、DNS/CNAME 收敛、跨供应商故障隔离、合同成本约束、渐进迁移、安全审计与 Go 服务边界。
 
 ## 学习目标
 
