@@ -103,9 +103,9 @@
 
 gRPC-Go 的重试行为需要与应用层重试区分：
 
-- 没有配置 retry policy 时，gRPC 仍可能执行透明重试（transparent retry），但仅限于它能确认请求尚未到达服务端应用处理逻辑的特定失败阶段；这不等于所有 UNAVAILABLE 都会自动重试。
-- 配置 retry policy 后，客户端可按方法配置最大尝试次数、初始/最大退避、退避倍数和可重试 Status Code。实际重试仍受 RPC deadline、重试缓冲区和 gRPC 提交状态约束。
-- 收到服务端 response headers 后，该 RPC 即视为 committed，gRPC 不再对该 RPC 自动重试。服务端可能已经执行副作用但响应丢失，因此写操作仍必须具备幂等键或结果核对机制。
+- 没有配置 retry policy 时，gRPC 仍可能执行透明重试（transparent retry），但次数取决于失败发生阶段：如果 RPC 从未离开客户端，gRPC 可以进行多次透明重试；如果请求已到达服务端 gRPC 库、但尚未进入服务端应用逻辑，则只允许一次透明重试；一旦应用逻辑可能已经处理请求，就不能再依靠透明重试证明业务操作未发生。透明重试不等于所有 `UNAVAILABLE` 都会自动重试。
+- 配置 retry policy 后，客户端可按方法配置最大尝试次数、初始/最大退避、退避倍数和可重试 Status Code。实际重试仍受 RPC deadline、重试缓冲区和 gRPC 提交状态约束；策略中的 `maxAttempts` 是总尝试次数，包含首次调用，透明重试不计入该策略次数。
+- RPC 收到服务端 response headers 后会进入 committed 状态；如果客户端出站消息超出重试缓冲上限，也会因无法再安全重放而进入 committed 状态。提交后 gRPC 不再对该 RPC 自动重试。服务端可能已经执行副作用但响应丢失，因此写操作仍必须具备幂等键或结果核对机制。
 - Retry policy 的状态码白名单必须保守；例如 UNAVAILABLE 不天然意味着业务操作未执行。不要同时在网关、业务 SDK、gRPC 和下游层无预算地叠加重试。
 - 监控逻辑调用次数与 attempt 次数，分别观察重试放大率、退避时间和最终调用结果。
 
