@@ -110,7 +110,7 @@ func TestLocalConfigAtomicPersistenceAndAttemptIdempotency(t *testing.T) {
  first:=configAttemptID("edge-001",7,digest)
  if first!=configAttemptID("edge-001",7,digest){t.Fatal("attempt ID is not deterministic")}
  if first==configAttemptID("edge-001",8,digest)||first==configAttemptID("edge-002",7,digest){t.Fatal("attempt IDs collide across node/version")}
- if !validUUID(first){t.Fatalf("attempt ID is not a UUIDv4: %s",first)}
+ if !isUUIDv4(first){t.Fatalf("attempt ID is not a UUIDv4: %s",first)}
  if err:=os.WriteFile(path,[]byte(`{"version":7,"checksum":"bad","content":{}}`),0o600);err!=nil{t.Fatal(err)}
  if _,err:=loadAppliedConfig(path);err==nil{t.Fatal("corrupt local config state was accepted")}
 }

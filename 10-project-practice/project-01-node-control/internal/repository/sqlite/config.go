@@ -132,10 +132,10 @@ func(s *Store)ListConfigApplications(ctx context.Context,version int64)([]domain
 }
 type configRowQuerier interface{QueryRowContext(context.Context,string,...any)*sql.Row}
 func getConfigSnapshot(ctx context.Context,q configRowQuerier,version int64)(domain.ConfigSnapshot,error){
- var o domain.ConfigSnapshot;var created string;var validated,published sql.NullString
- err:=q.QueryRowContext(ctx,"SELECT version,schema_version,content,checksum,description,status,created_at,created_by,validated_at,published_at FROM config_snapshots WHERE version=?",version).Scan(&o.Version,&o.SchemaVersion,&o.Content,&o.Checksum,&o.Description,&o.Status,&created,&o.CreatedBy,&validated,&published)
+ var o domain.ConfigSnapshot;var created,content string;var validated,published sql.NullString
+ err:=q.QueryRowContext(ctx,"SELECT version,schema_version,content,checksum,description,status,created_at,created_by,validated_at,published_at FROM config_snapshots WHERE version=?",version).Scan(&o.Version,&o.SchemaVersion,&content,&o.Checksum,&o.Description,&o.Status,&created,&o.CreatedBy,&validated,&published)
  if errors.Is(err,sql.ErrNoRows){return o,repository.ErrNotFound};if err!=nil{return o,fmt.Errorf("get snapshot: %w",err)}
- o.CreatedAt,err=time.Parse(time.RFC3339Nano,created);if err!=nil{return o,err};if validated.Valid{v,e:=time.Parse(time.RFC3339Nano,validated.String);if e!=nil{return o,e};o.ValidatedAt=&v};if published.Valid{v,e:=time.Parse(time.RFC3339Nano,published.String);if e!=nil{return o,e};o.PublishedAt=&v};return o,nil
+ o.Content=json.RawMessage([]byte(content));o.CreatedAt,err=time.Parse(time.RFC3339Nano,created);if err!=nil{return o,err};if validated.Valid{v,e:=time.Parse(time.RFC3339Nano,validated.String);if e!=nil{return o,e};o.ValidatedAt=&v};if published.Valid{v,e:=time.Parse(time.RFC3339Nano,published.String);if e!=nil{return o,e};o.PublishedAt=&v};return o,nil
 }
 func getConfigApplication(ctx context.Context,q configRowQuerier,nodeID string,version int64)(domain.ConfigApplication,error){
  var o domain.ConfigApplication;var applied sql.NullString;var updated string

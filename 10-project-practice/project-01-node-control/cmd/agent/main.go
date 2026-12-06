@@ -451,3 +451,15 @@ func writeLocalConfigAtomically(path string, state localConfigState) error {
 	if err == nil { _ = directory.Sync(); _ = directory.Close() }
 	return nil
 }
+
+func isUUIDv4(value string) bool {
+ if len(value)!=36{return false}
+ for i,c:=range value{
+  switch i{
+  case 8,13,18,23: if c!='-'{return false}
+  default: if !(c>='0'&&c<='9'||c>='a'&&c<='f'||c>='A'&&c<='F'){return false}
+  }
+ }
+ variant:=value[19]
+ return value[14]=='4'&&(variant=='8'||variant=='9'||variant=='a'||variant=='b'||variant=='A'||variant=='B')
+}
