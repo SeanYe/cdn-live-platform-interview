@@ -175,6 +175,10 @@ func TestHeartbeatSequenceAndSessionFencing(t *testing.T) {
 	if rotated.SessionID == registered.SessionID || rotated.Node.LastHeartbeatSequence != 0 {
 		t.Fatalf("registration did not fence old session: %+v", rotated)
 	}
+	changed, err := s.ScanLifecycle(ctx, scanParams(base.Add(10*time.Second)))
+	if err != nil || changed != 0 {
+		t.Fatalf("new session was scanned from the node's first-ever registration time: changed=%d err=%v", changed, err)
+	}
 	_, err = s.Heartbeat(ctx, heartbeatParams(registration.NodeID, registered.SessionID, 10, domain.HealthHealthy, base.Add(4*time.Second)))
 	if !errors.Is(err, repository.ErrSessionMismatch) {
 		t.Fatalf("old session error=%v, want ErrSessionMismatch", err)
