@@ -730,6 +730,7 @@ type Intent struct {
 	ID           string
 	Revision     uint64
 	Prefix       string
+	Direction    string
 	AFI          string
 	ProviderID   string
 	PeerID       string
@@ -753,6 +754,7 @@ type Catalog struct {
 	Version     string
 	ExpiresAt   time.Time
 	Peers       map[string]bool
+	PoPs        map[string]bool
 	MaxPrepend  int
 	Communities map[string]CommunityRule
 }
@@ -783,7 +785,8 @@ var (
 
 func Compile(in Intent, cat Catalog, now time.Time) (Plan, error) {
 	if in.ID == "" || in.Revision == 0 || in.ProviderID == "" ||
-		in.PeerID == "" || in.PoPID == "" || in.CatalogVer == "" {
+		in.PeerID == "" || in.PoPID == "" || in.CatalogVer == "" ||
+		in.Direction != "inbound" {
 		return Plan{}, ErrInvalidIntent
 	}
 
@@ -806,7 +809,7 @@ func Compile(in Intent, cat Catalog, now time.Time) (Plan, error) {
 		cat.ExpiresAt.IsZero() || !now.Before(cat.ExpiresAt) {
 		return Plan{}, ErrCatalogMismatch
 	}
-	if !cat.Peers[in.PeerID] {
+	if !cat.Peers[in.PeerID] || !cat.PoPs[in.PoPID] {
 		return Plan{}, ErrOutOfScope
 	}
 
@@ -872,7 +875,7 @@ func fixture() (Intent, Catalog, time.Time) {
 	now := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	in := Intent{
 		ID: "intent-1", Revision: 3,
-		Prefix: "203.0.113.0/24", AFI: "ipv4",
+		Prefix: "203.0.113.0/24", Direction: "inbound", AFI: "ipv4",
 		ProviderID: "provider-a", PeerID: "peer-a",
 		PoPID: "pop-a", CatalogVer: "v7",
 		Action: ActionProviderCommunity,
@@ -884,6 +887,7 @@ func fixture() (Intent, Catalog, time.Time) {
 		ProviderID: "provider-a", Version: "v7",
 		ExpiresAt: now.Add(2 * time.Hour),
 		Peers: map[string]bool{"peer-a": true},
+		PoPs: map[string]bool{"pop-a": true},
 		MaxPrepend: 3,
 		Communities: map[string]CommunityRule{
 			"lower-preference": {
@@ -942,6 +946,22 @@ func TestCompileRejectsPeerOutsideProvider(t *testing.T) {
 	in.PeerID = "peer-b"
 	if _, err := Compile(in, cat, now); !errors.Is(err, ErrOutOfScope) {
 		t.Fatalf("want ErrOutOfScope, got %v", err)
+	}
+}
+
+func TestCompileRejectsPoPOutsideProvider(t *testing.T) {
+	in, cat, now := fixture()
+	in.PoPID = "pop-b"
+	if _, err := Compile(in, cat, now); !errors.Is(err, ErrOutOfScope) {
+		t.Fatalf("want ErrOutOfScope, got %v", err)
+	}
+}
+
+func TestCompileRejectsOutboundIntent(t *testing.T) {
+	in, cat, now := fixture()
+	in.Direction = "outbound"
+	if _, err := Compile(in, cat, now); !errors.Is(err, ErrInvalidIntent) {
+		t.Fatalf("want ErrInvalidIntent, got %v", err)
 	}
 }
 
