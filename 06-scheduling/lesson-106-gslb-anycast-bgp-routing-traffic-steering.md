@@ -203,7 +203,7 @@ RFC 4786 特别讨论了多个 Anycast Node 的等价路径以及逐包负载分
 - 变更 ROA 的时间窗口是否早于路由宣告。
 - 监控是否覆盖 RPKI Invalid、NotFound 和数据缓存延迟。
 
-RPKI Origin Validation 用于检查路由起源是否在 ROA 授权范围内；它不是完整的路径真实性证明，也不能替代前缀过滤、AS-PATH 过滤、邻居授权和变更审计。
+RPKI Origin Validation 会将路由标记为 Valid、Invalid 或 NotFound，再由本地路由策略决定如何处理；不能把 NotFound 简化成 Invalid，也不能假设设备会在没有显式策略时自动丢弃某类路由。RFC 8481 对 RFC 6811 的状态处理和策略应用作了澄清，RFC 8893 进一步讨论 BGP 导出方向的起源验证。它不是完整的路径真实性证明，也不能替代前缀过滤、AS-PATH 过滤、邻居授权和变更审计。
 
 ## 7. BGP 路由属性与流量工程：能影响什么，不能保证什么
 
@@ -568,4 +568,6 @@ Anycast 的价值在于让多个独立站点通过同一服务地址参与网络
 - [RFC 8212：Default External BGP Route Propagation Behavior without Policies](https://www.rfc-editor.org/rfc/rfc8212.html)：EBGP 缺少显式导入/导出策略时的默认行为。
 - [RFC 8326：Graceful BGP Session Shutdown](https://www.rfc-editor.org/rfc/rfc8326.html)：GRACEFUL_SHUTDOWN 社区和计划维护的 BGP 会话排空流程。
 - [RFC 7999：BLACKHOLE Community](https://www.rfc-editor.org/rfc/rfc7999.html)：BGP 黑洞社区的用途、授权和传播范围注意事项。
-- [RFC 6811：BGP Prefix Origin Validation](https://www.rfc-editor.org/rfc/rfc6811.html)：BGP 前缀起源验证机制。
+- [RFC 6811：BGP Prefix Origin Validation](https://www.rfc-editor.org/rfc/rfc6811.html)：BGP 前缀起源验证基础机制；该 RFC 已由 RFC 8481 和 RFC 8893 更新。
+- [RFC 8481：Clarifications to BGP Origin Validation Based on RPKI](https://www.rfc-editor.org/rfc/rfc8481.html)：澄清起源验证状态和策略应用边界。
+- [RFC 8893：RPKI Origin Validation for BGP Export](https://www.rfc-editor.org/rfc/rfc8893.html)：面向 BGP 导出方向的 RPKI Origin Validation。
