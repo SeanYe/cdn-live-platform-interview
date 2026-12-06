@@ -116,7 +116,7 @@ SQLite 工程约束：启用外键约束；开发环境可启用 WAL，并设置
 - event_type：Registered、HeartbeatAccepted、StateChanged、ConfigApplied 等。
 - from_state / to_state：状态转换前后值。
 - observed_at：服务端记录时间。
-- reason：有限枚举或受控短文本。
+- reason：有限枚举。需要补充排障细节时放入受控 metadata，不使用自由文本作为指标标签。
 - metadata：经过约束的 JSON 扩展信息。
 
 事件日志用于审计与排查，不作为唯一实时状态读取来源。事件 reason 应采用有限枚举；metadata 必须限制字段、长度和敏感信息。
@@ -143,9 +143,16 @@ SQLite 工程约束：启用外键约束；开发环境可启用 WAL，并设置
 ### ConfigApplication
 
 - node_id、config_version。
-- status：Pending、Applied、Rejected。
+- status：Pending、Applied、Rejected，表示该节点对该版本的当前汇总结果。
 - applied_at、error_code、error_message。
-- 唯一约束：同一 node_id + config_version 只有一条当前应用结果；重试更新结果或追加独立 attempt 记录，需在实现前选定一种清晰语义。
+- 唯一约束：同一 node_id + config_version 只有一条汇总记录。
+
+### ConfigApplicationAttempt
+
+- attempt_id：由 Agent 为一次应用尝试生成的唯一 ID，用于请求幂等。
+- node_id、config_version、status、started_at、finished_at。
+- error_code、受长度限制且脱敏的 error_message。
+- 每次重试追加独立 attempt，不覆盖历史；重复提交相同 attempt_id 返回原结果。汇总记录与 attempt 记录在同一事务中更新。
 
 ## 5. 节点状态机
 
@@ -173,7 +180,7 @@ stateDiagram-v2
 - T_offline 必须大于 T_suspect；另定义 T_recover（连续健康窗口）和 T_recover_heartbeat_gap（恢复期间允许的最大心跳间隔），所有参数可配置并在启动时校验。
 - 所有判定使用控制服务的接收时间，不信任 Agent 本地时钟作为超时依据。
 - 只有当前 agent_session_id 且序号严格大于 last_heartbeat_sequence 的心跳才是有效心跳；重复/乱序/旧会话请求不得刷新心跳时间。
-- 节点从 Offline 收到有效心跳时进入 Recovering；只有 health.status=healthy 的有效心跳才启动或延续 recovery_healthy_since。unknown 会中断连续健康窗口；unhealthy 使节点回到 Offline。满足 `now - recovery_healthy_since >= T_recover`，且最近心跳未超过 T_recover_heartbeat_gap，才转为 Online。
+- 节点从 Offline 收到有效心跳时进入 Recovering；health.status 只允许 healthy、unhealthy、unknown。只有 healthy 的有效心跳才启动或延续 recovery_healthy_since；unknown 会中断连续健康窗口，unhealthy 使节点回到 Offline。若本次心跳与上次心跳的服务端接收间隔超过 T_recover_heartbeat_gap，则从本次 healthy 心跳重新开始窗口，不能沿用旧起点。满足 `now - recovery_healthy_since >= T_recover`，且最近心跳未超过 T_recover_heartbeat_gap，才转为 Online。
 - 状态转换需要在数据库事务内进行，并记录 from/to/reason。
 - 后台扫描器应分页处理，避免一次扫描锁住全部节点。
 - 扫描器更新状态时，SQL 条件必须同时校验 node_id、观察到的 lifecycle_state 和 `last_heartbeat_at <= cutoff`；只有受影响行数为 1 才写入对应状态事件。这样并发心跳刷新时间后，旧扫描结果不会把节点误判为离线。
@@ -205,8 +212,10 @@ stateDiagram-v2
 | POST | /api/v1/configs | 创建配置快照 |
 | POST | /api/v1/configs/{version}/validate | 校验配置 |
 | POST | /api/v1/configs/{version}/publish | 发布配置 |
-| POST | /api/v1/configs/{version}/rollback | 回滚到已知有效快照 |
+| POST | /api/v1/configs/{version}/rollback | 回滚到已知有效快照（创建新版本及新 rollout） |
 | GET | /api/v1/configs/{version}/applications | 查询应用进度 |
+| GET | /api/v1/rollouts/{rollout_id} | 查询灰度批次状态与目标节点进度 |
+| POST | /api/v1/rollouts/{rollout_id}/pause | 暂停尚未完成的灰度批次 |
 | GET | /healthz | 进程存活 |
 | GET | /readyz | 依赖就绪 |
 | GET | /metrics | Prometheus 指标 |
@@ -278,9 +287,9 @@ sequence 仅用于识别同一 Agent 会话内的重复/乱序心跳，不作为
 
 必须明确下列原子边界：
 
-- 注册：节点唯一标识冲突时按明确策略拒绝或更新元数据，不能无条件覆盖其他节点身份。
-- 心跳：更新 last_heartbeat_at、会话 sequence 和必要状态转换应一致处理。
-- 状态扫描：按旧状态和超时条件 CAS 更新，避免覆盖并发心跳带来的恢复状态。
+- 注册：node_id 必须预先绑定到节点级凭证；凭证不匹配时拒绝，不允许仅凭 node_id 接管节点。凭证匹配时，新 registration_id 才可轮换会话；region/isp 等元数据按字段白名单更新。
+- 心跳：验证凭证、当前 agent_session_id 和 sequence 后，更新 last_heartbeat_at、会话 sequence、恢复窗口和必要状态转换；所有更新应在同一事务完成。
+- 状态扫描：按旧状态、超时条件和 last_heartbeat_at cutoff CAS 更新，避免覆盖并发心跳带来的恢复状态。
 - 配置发布：版本分配、快照写入、rollout 创建应处于同一事务或有可恢复的状态机。
 - 应用上报：只允许 applied version 单调推进；应用记录和节点当前版本更新需保持一致。
 
