@@ -54,6 +54,7 @@
 - [第一百一十课：GSLB BGP 路由规模化运维：RIB 容量、更新扇出与性能治理](lesson-110-gslb-bgp-scale-route-processing-performance-governance.md)：深入 Prefix/Path/Peer/Policy/Churn 规模模型、UPDATE 处理链路、Update Group、策略计算、Soft Reconfiguration、Route Refresh、Enhanced Refresh、ORF、ADD-PATH、Route Reflector、FIB Pending、BMP 采集成本、Go 变更合并与 BGP 专项压测。
 - [第一百一十一课：GSLB BGP 多上游流量工程：入向/出向路径控制与运营商策略调优](lesson-111-gslb-bgp-multihoming-traffic-engineering-policy-tuning.md)：深入入向/出向路径边界、LOCAL_PREF、AS_PATH Prepend、MED、Provider Community Catalog、Standard/Large Community、Selective Advertisement、前缀粒度、真实流量归因、防振荡和 Go 策略编译。
 - [第一百一十二课：GSLB BGP 流量工程自动化：策略编译、灰度执行与观测反馈闭环](lesson-112-gslb-bgp-traffic-engineering-automation-closed-loop.md)：深入 BGP TE Intent、Provider Capability Catalog、策略编译与硬性护栏、证据快照、Replay/Shadow/Canary、路由与真实流量分层验证、离散控制量的防振荡调优、单写者与版本栅栏、回滚和紧急撤告。
+- [第一百一十三课：GSLB BGP 路由策略冲突治理与全局策略仲裁](lesson-113-gslb-bgp-policy-conflict-arbitration-governance.md)：深入 BGP Policy Resource Key、重叠作用域原子化、冲突图、硬约束与语义优先级、确定性仲裁、全局容量约束、人工覆盖、单写者和决策审计。
 
 ## 学习目标
 
