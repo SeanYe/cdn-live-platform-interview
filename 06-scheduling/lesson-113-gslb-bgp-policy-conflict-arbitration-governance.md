@@ -627,8 +627,10 @@ type Claim struct {
 	EvidenceFresh bool
 	NeedsApproval bool
 	Approved      bool
-	OverrideRef   string
-	ExpiresAt     time.Time
+	ApprovalRef       string
+	OverrideRef       string
+	EmergencyPermitRef string
+	ExpiresAt         time.Time
 }
 
 type Rejection struct {
@@ -654,8 +656,11 @@ func validate(c Claim, now time.Time) string {
 	if c.ID == "" || c.Source == "" || c.Action == "" {
 		return "INVALID_CLAIM"
 	}
-	if c.Priority < PriorityExperiment ||
-		c.Priority > PriorityEmergencyContainment {
+	switch c.Priority {
+	case PriorityExperiment, PriorityCost, PriorityQuality,
+		PriorityAvailability, PriorityOperatorOverride,
+		PriorityMaintenance, PriorityEmergencyContainment:
+	default:
 		return "INVALID_PRIORITY"
 	}
 	if _, err := c.Key.Normalize(); err != nil {
@@ -670,12 +675,22 @@ func validate(c Claim, now time.Time) string {
 	if c.ExpiresAt.IsZero() || !now.Before(c.ExpiresAt) {
 		return "CLAIM_EXPIRED"
 	}
-	if c.NeedsApproval && !c.Approved {
+	if c.NeedsApproval && (!c.Approved || c.ApprovalRef == "") {
 		return "APPROVAL_REQUIRED"
 	}
-	if c.Priority == PriorityOperatorOverride &&
-		(!c.Approved || c.OverrideRef == "") {
-		return "OVERRIDE_NOT_APPROVED"
+	switch c.Priority {
+	case PriorityOperatorOverride:
+		if !c.Approved || c.ApprovalRef == "" || c.OverrideRef == "" {
+			return "OVERRIDE_NOT_APPROVED"
+		}
+	case PriorityMaintenance:
+		if !c.Approved || c.ApprovalRef == "" {
+			return "MAINTENANCE_NOT_APPROVED"
+		}
+	case PriorityEmergencyContainment:
+		if !c.Approved || c.ApprovalRef == "" || c.EmergencyPermitRef == "" {
+			return "EMERGENCY_AUTH_REQUIRED"
+		}
 	}
 	return ""
 }
@@ -884,11 +899,38 @@ func TestOperatorOverrideRequiresApproval(t *testing.T) {
 	c := fixture(now)
 	c.Priority = PriorityOperatorOverride
 	c.Approved = true
+	c.ApprovalRef = "approval-123"
 	c.OverrideRef = ""
 
 	got := Arbitrate([]Claim{c}, now)
 	if len(got.Rejected) != 1 ||
 		got.Rejected[0].Reason != "OVERRIDE_NOT_APPROVED" {
+		t.Fatalf("unexpected rejection: %+v", got)
+	}
+}
+
+func TestArbitraryPriorityRejected(t *testing.T) {
+	now := time.Now()
+	c := fixture(now)
+	c.Priority = Priority(11)
+
+	got := Arbitrate([]Claim{c}, now)
+	if len(got.Rejected) != 1 ||
+		got.Rejected[0].Reason != "INVALID_PRIORITY" {
+		t.Fatalf("unexpected rejection: %+v", got)
+	}
+}
+
+func TestEmergencyClaimRequiresPermit(t *testing.T) {
+	now := time.Now()
+	c := fixture(now)
+	c.Priority = PriorityEmergencyContainment
+	c.Approved = true
+	c.ApprovalRef = "approval-incident"
+
+	got := Arbitrate([]Claim{c}, now)
+	if len(got.Rejected) != 1 ||
+		got.Rejected[0].Reason != "EMERGENCY_AUTH_REQUIRED" {
 		t.Fatalf("unexpected rejection: %+v", got)
 	}
 }
