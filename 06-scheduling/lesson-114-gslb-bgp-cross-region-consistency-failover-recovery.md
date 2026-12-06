@@ -725,7 +725,7 @@ func TestAcceptCurrentCommand(t *testing.T) {
 	g := NewGateway("bgp-control-prod")
 	newlyAccepted, err := g.Accept(proof, cmd, now)
 	if err != nil || !newlyAccepted {
-		t.Fatalf("want newly applied command, newlyAccepted=%v err=%v", newlyAccepted, err)
+		t.Fatalf("want newly accepted command, newlyAccepted=%v err=%v", newlyAccepted, err)
 	}
 	s := g.Snapshot()
 	resource := s.Resources[cmd.ResourceKey]
@@ -783,11 +783,11 @@ func TestSameIdempotencyKeyIsSafeRetry(t *testing.T) {
 	now := time.Now()
 	proof, cmd := fixture(now)
 	g := NewGateway("bgp-control-prod")
-	if newlyAccepted, err := g.Accept(proof, cmd, now); err != nil || !applied {
-		t.Fatalf("first apply failed: newlyAccepted=%v err=%v", newlyAccepted, err)
+	if newlyAccepted, err := g.Accept(proof, cmd, now); err != nil || !newlyAccepted {
+		t.Fatalf("first acceptance failed: newlyAccepted=%v err=%v", newlyAccepted, err)
 	}
-	if newlyAccepted, err := g.Accept(proof, cmd, now); err != nil || applied {
-		t.Fatalf("retry should be recognized without reapplying: newlyAccepted=%v err=%v", newlyAccepted, err)
+	if newlyAccepted, err := g.Accept(proof, cmd, now); err != nil || newlyAccepted {
+		t.Fatalf("retry should be recognized without duplicate acceptance: newlyAccepted=%v err=%v", newlyAccepted, err)
 	}
 }
 
