@@ -2,7 +2,7 @@
 
 > **目标：**从业务读写语义出发，设计数据库、缓存、进程内缓存和多地域副本之间的一致性策略；识别旧值回填、失效丢失、乱序更新、缓存击穿和跨地域传播延迟。
 >
-> **课程边界：**本课关注数据副本与缓存生命周期。消息可靠投递见[第六十九课](lesson-69-distributed-event-driven-architecture-reliable-messaging.md)；幂等与事务边界见[第六十五课](lesson-65-distributed-idempotency-deduplication-retry-safety.md)。
+> **课程边界：**本课关注数据库、缓存、进程内副本和多地域副本之间的数据语义、一致性窗口、失效传播协议及故障恢复。Go 服务缓存访问层、Redis 客户端与本地缓存的工程实现见 [Go 第三十八课](../04-golang/lesson-38-go-cache-engineering-redis-consistency-eviction-hotkeys.md)；消息可靠投递见[第六十九课](lesson-69-distributed-event-driven-architecture-reliable-messaging.md)；幂等与事务边界见[第六十五课](lesson-65-distributed-idempotency-deduplication-retry-safety.md)。
 
 ## 1. 一致性首先是业务语义问题
 
