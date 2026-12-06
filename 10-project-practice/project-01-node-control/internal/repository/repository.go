@@ -40,6 +40,7 @@ type HeartbeatParams struct {
 	CPUUtilization       *float64
 	ActiveConnections    *int64
 	Now                  time.Time
+	OfflineAfter         time.Duration
 	RecoveryWindow       time.Duration
 	RecoveryHeartbeatGap time.Duration
 }
