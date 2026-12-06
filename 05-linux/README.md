@@ -13,11 +13,12 @@
 - 用户态/内核态、系统调用。
 - 虚拟内存、页表、缺页、Page Cache、mmap。
 - 文件描述符、软硬限制、资源耗尽。
-- 阻塞 IO、非阻塞 IO、IO 多路复用、异步 IO。
-- select、poll、epoll；LT/ET。
-- Reactor/Proactor。
-- sendfile、splice、零拷贝。
-- NIC RX/TX Queue、DMA、NAPI、softirq、RSS/RPS/RFS/XPS 与高 PPS 排障。
+- 文件系统与块设备 IO：Buffered/Direct IO、writeback、fsync、块层队列与持久性边界。
+- Linux 主机侧数据路径：NIC RX/TX Queue、DMA、IRQ/NAPI、softirq、RSS/RPS/RFS/XPS、offload 与高 PPS 排障。
+- 内核调度与资源治理：run queue、CPU affinity、NUMA、cgroup、PSI、reclaim/compaction。
+- sendfile、splice 等 Linux 数据传输接口的内核路径与拷贝边界（Socket/epoll 就绪模型见 [03 网络协议](../03-network/README.md)）。
+
+**IO 模型边界：**阻塞/非阻塞 Socket、select/poll/epoll、LT/ET、Reactor/Proactor 和 Go netpoll 的网络服务语义统一由 [03 网络协议](../03-network/README.md)负责。本模块只在需要时读取对应状态或计数器，重点解释网卡、驱动、内核资源和 CPU 调度路径，不重复讲解 Socket API 与事件通知模型。
 
 ## 常用工具
 | 工具 | 用途 |
@@ -46,11 +47,11 @@
 
 ## 自测问题
 
-1. Epoll LT 与 ET 有何区别？
-2. 为什么 ET 模式通常要求非阻塞 IO 并循环读写直到 EAGAIN？
-3. sendfile 减少了哪些数据拷贝？
-4. 如何定位 FD 泄漏和端口耗尽？
-5. Load Average 高但 CPU 不高可能是什么原因？
+1. 如何从 NIC RX Queue、DMA、NAPI 到 NET_RX softirq 解释接收路径？
+2. softirq CPU 高但带宽不高时，如何验证 PPS、队列分布和单核热点？
+3. sendfile / splice 在 Linux 文件与 Socket 路径中能减少哪些数据搬运？有哪些路径边界？
+4. 如何定位 FD 泄漏，并区分进程 FD 上限与系统级文件句柄资源？
+5. Load Average 高但 CPU 不高可能是什么原因？如何结合 D 状态和 PSI 判断？
 
 ## 课程
 - [第二十八课：Linux 性能分析与故障排查实战](lesson-28-linux-performance-analysis-troubleshooting.md)：掌握 CPU、Load Average、内存、Page Cache、磁盘 IO、perf 与 cgroup 指标，定位 CPU 飙高、内存增长、IO wait 和 CDN 节点性能瓶颈。
