@@ -159,7 +159,7 @@ client := &http.Client{
 
 响应体与连接复用：
 - 对客户端出站请求，非 nil \`Request.Body\` 由底层 \`Transport\` 负责关闭，包括请求发生错误的情况；关闭动作可能与 \`Client.Do\` 返回并发发生。不要把它与响应体的关闭责任混淆。
-- 对服务端 handler 收到的入站请求，\`net/http\` Server 会在 handler 返回后关闭 \`Request.Body\`；handler 提前结束读取时，可按资源和协议需要主动关闭。
+- 对服务端 handler 收到的入站请求，`net/http` Server 会负责关闭 `Request.Body`，handler 通常无需自行关闭；若 handler 提前停止读取且需要尽早释放请求体，可显式调用 `Close`。
 - 收到客户端响应后，调用方必须关闭 \`Response.Body\`。
 - 若希望 HTTP/1.x 连接可复用，通常需要将响应体读到 EOF 后再关闭；提前关闭可能导致该连接无法复用。不要为了复用而无上限地读取不可信的大响应体，可设置大小上限并接受连接不复用。
 - \`Transport.CloseIdleConnections()\` 关闭当前空闲连接，不会中断正在使用的连接；它不是每个请求结束时都要调用的清理动作。
