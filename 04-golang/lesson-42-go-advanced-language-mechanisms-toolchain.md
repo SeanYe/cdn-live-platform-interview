@@ -78,6 +78,8 @@ func Map[S ~[]E, E any, R any](src S, fn func(E) R) []R {
 Go 1.27 起，方法声明可以拥有自己的类型参数；接收者可以是普通类型，也可以是泛型类型。这使与某个具体接收者紧密相关的通用操作可以放在该类型的方法命名空间中。
 
 ~~~go
+import "strconv"
+
 type IntSlice []int
 
 func (s IntSlice) Map[T any](fn func(int) T) []T {
@@ -89,9 +91,8 @@ func (s IntSlice) Map[T any](fn func(int) T) []T {
 }
 
 // Go 1.27+：T 可从回调的返回类型推断
-names := IntSlice{1, 2, 3}.Map(func(n int) string {
-    return strconv.Itoa(n)
-})
+values := IntSlice{1, 2, 3}
+names := values.Map(strconv.Itoa)
 ~~~
 
 使用边界：
