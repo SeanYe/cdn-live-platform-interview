@@ -90,15 +90,22 @@ Root -> TLD -> Authoritative DNS
 
 负缓存会影响发布变更。例如，某名称此前不存在，递归解析器已经缓存 NXDOMAIN；即使权威侧随后创建该记录，旧负缓存仍可能在其有效期内影响客户端。上线前应考虑名称预创建、负缓存 TTL 和验证窗口。
 
-### 3.3 SERVFAIL 等错误响应不能一概而论
+### 3.3 解析失败缓存：RFC 9520 与 SERVFAIL
 
-SERVFAIL 表示解析器无法完成请求，不等同于 NXDOMAIN。部分递归解析器会对特定失败进行短暂缓存或抑制重复上游查询，但其行为、时长和适用错误类型具有实现差异。
+SERVFAIL 表示服务器无法处理查询，不等同于 NXDOMAIN。还要区分“某一台上游服务器返回 SERVFAIL”和“递归解析器对该查询判定为解析失败”：若其他可用权威服务器仍返回有效数据、Referral 或明确的不存在结果，递归过程并不一定构成整体解析失败。
 
-设计时应明确：
-- 哪些 RCODE 或传输失败会被缓存、合并请求或短暂抑制。
-- 错误缓存是否有严格短 TTL、上限和可观测性。
-- 是否可能把瞬时上游故障放大为持续失败。
-- 不要把“所有 SERVFAIL 都不缓存”或“所有错误都按负缓存 TTL 缓存”写成通用协议结论。
+RFC 9520（2023）更新 RFC 2308、RFC 4035 和 RFC 4697，要求递归解析器实现 **DNS resolution failure cache**：
+- 当对某个查询的可用服务器均未提供有用响应数据时，递归解析器应缓存该解析失败；匹配到仍有效的失败缓存时，不应继续向上游重复发起对应查询。
+- 解析失败缓存至少保留 1 秒，且不得超过 5 分钟；解析器可按失败类型采用不同缓存键与时长，并可使用线性或指数退避。
+- 具体失败缓存键由实现决定。例如 DNSSEC 验证失败可能按 QNAME/QTYPE/QCLASS 缓存，而不可达的上游服务器可能按服务器地址缓存。
+- 解析失败缓存需要有容量与资源保护，避免攻击者用大量不同失败查询耗尽内存。
+
+这与 RFC 2308 的 NXDOMAIN/NODATA 负缓存不是同一机制，也不等于 RFC 8767 Serve-Stale：
+- NXDOMAIN/NODATA 是有用的权威否定结果，负缓存 TTL 通常由 SOA 相关字段确定。
+- Resolution failure cache 用于抑制无法完成解析时的重复上游查询；其缓存时长受 RFC 9520 的边界约束。
+- Serve-Stale 是在刷新过期数据失败时，递归解析器按策略返回已有的过期数据；是否存在可用 stale RRset、是否满足触发条件，取决于缓存内容和解析器实现。
+
+设计时应区分上游失败分类、失败缓存命中、stale 响应和最终返回给客户端的 RCODE；不要把单次上游 SERVFAIL 等同于 NXDOMAIN，也不要把所有失败都按 SOA 负缓存 TTL 处理。
 
 ## 4. TTL 语义、递减与 Serve-Stale
 
@@ -381,7 +388,7 @@ func (c *Cache) Put(key CacheKey, entry Entry) error {
 | 改了权威 TTL，旧缓存会立即缩短 | 不会；已缓存 TTL 不能被权威端追溯修改 |
 | TTL 到期，所有客户端会立即重新查询 | 不一定；客户端缓存、解析器策略和连接复用都会影响 |
 | NXDOMAIN 与 NODATA 一样 | 不同；一个表示名称不存在，一个表示名称存在但无该类型记录 |
-| SERVFAIL 一定不缓存 | 不应一概而论；递归解析器可能对部分失败做短暂缓存/抑制 |
+| SERVFAIL 与解析失败缓存 | RFC 9520 要求递归解析器缓存解析失败（1 秒至 5 分钟）；单台上游 SERVFAIL 不一定构成整体解析失败 |
 | Serve-Stale 是权威 DNS 的功能 | RFC 8767 讨论的是递归解析器提供过期答案的行为 |
 | 只用 QNAME 做缓存键即可 | 还需考虑 QTYPE、QCLASS、视图、ECS、DNSSEC 等答案作用域 |
 | ECS 越精确，调度越准确且没有代价 | ECS 会增加隐私暴露与缓存碎片化，且递归解析器可能裁剪 |
@@ -397,7 +404,7 @@ func (c *Cache) Put(key CacheKey, entry Entry) error {
 | NXDOMAIN 负缓存 | 查询不存在名称后创建记录 | 负缓存有效期内可能仍观察到旧 NXDOMAIN；到期后重新解析 |
 | NODATA | 名称存在但无请求类型 | 不错误转换成 NXDOMAIN |
 | CNAME 链 | CNAME 与目标 RRset 使用不同 TTL | 分别缓存和过期，链路更新行为可解释 |
-| SERVFAIL / 上游超时 | 注入短暂故障 | 验证实现的失败缓存、请求合并和退避策略 |
+| SERVFAIL / 上游超时 | 分别注入单台上游失败与所有上游均无有用响应 | 验证 RFC 9520 解析失败缓存（至少 1 秒且不超过 5 分钟）、失败缓存键、重试抑制和退避；若有可用 stale RRset，再单独验证 RFC 8767 行为 |
 | Serve-Stale | 刷新上游不可用 | 仅在配置条件满足时返回 stale，并观测 stale age |
 | ECS 隔离 | 不同子网查询相同名称 | 不跨不兼容 scope 复用答案 |
 | View / Tenant 隔离 | 不同视图查询相同名称 | 不发生跨租户或跨视图答案泄漏 |
@@ -428,7 +435,7 @@ func (c *Cache) Put(key CacheKey, entry Entry) error {
 ## 13. 课程验收清单
 
 - [ ] 能画出客户端、递归解析器、权威 DNS 的缓存层次与所有权。
-- [ ] 能准确区分正缓存、NXDOMAIN、NODATA 和 SERVFAIL。
+- [ ] 能准确区分正缓存、NXDOMAIN、NODATA、单台上游 SERVFAIL 与递归解析失败缓存。
 - [ ] 能解释 TTL 递减、预先降 TTL 和无法追溯缩短旧缓存。
 - [ ] 能说明 RFC 8767 Serve-Stale 的职责边界和可用性/新鲜度权衡。
 - [ ] 能设计包含 QNAME/QTYPE/QCLASS、视图、ECS 和 DNSSEC 语义的缓存隔离方案。
@@ -440,7 +447,8 @@ func (c *Cache) Put(key CacheKey, entry Entry) error {
 ## 14. 参考规范
 
 - RFC 1034 / RFC 1035：DNS 概念、实现与报文基础。
-- RFC 2308：DNS 查询负缓存（Negative Caching）。
+- RFC 2308：DNS 查询负缓存（NXDOMAIN / NODATA）。
+- RFC 9520：DNS 解析失败缓存（Negative Caching of DNS Resolution Failures，更新 RFC 2308 / 4035 / 4697）。
 - RFC 6891：EDNS(0)。
 - RFC 7871：Client Subnet in DNS Queries（ECS）。
 - RFC 8767：Serving Stale Data to Improve DNS Resiliency。
