@@ -11,7 +11,7 @@
 本目录是 **CDN 用户到 Edge 调度的专题模块**，同时维护知识框架和独立课程。部分基础与通用架构课程仍保留在 CDN 核心模块，通过以下入口关联：
 
 - [第二课：DNS、GSLB 与 CDN 智能调度机制](../01-cdn/lesson-02-dns-gslb-intelligent-scheduling.md)：本模块的核心课程，覆盖用户识别、Edge 候选集、节点健康与容量过滤、DNS 返回及故障切流。
-- [第十五课：CDN 调度系统的控制面与数据面](../01-cdn/lesson-15-control-plane-data-plane-scheduling.md)：学习控制面策略生成、版本化发布、数据面本地自治及故障保护。作为控制面/数据面通用架构的关联材料阅读，不将其视为用户到 Edge 调度的核心课程。
+- [第十五课：CDN 调度系统的控制面与数据面](../01-cdn/lesson-15-control-plane-data-plane-scheduling.md)：学习共享控制面、版本化策略发布、本地自治及故障保护。它是 Edge 接入与 Origin 回源两类决策可复用的架构模式；两者仍是候选对象、触发时机和执行路径不同的独立数据面，不将第十五课视为用户到 Edge 调度算法的核心课程。
 
 **明确排除：**[第十三课：CDN 回源调度与源站负载均衡](../01-cdn/lesson-13-origin-routing-and-load-balancing.md)和[第十四课：CDN 回源动态调度算法设计](../01-cdn/lesson-14-dynamic-origin-scheduling-algorithm.md)处理的是 Edge 到 Origin 的回源选路，归属 `01-cdn`，不属于本目录的用户到 Edge 调度专题。
 
