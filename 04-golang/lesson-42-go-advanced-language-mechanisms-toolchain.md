@@ -43,7 +43,23 @@ func Sum[T Number](values []T) T {
 
 ### 2.2 类型推断与显式类型参数
 
-编译器可从普通参数、上下文和约束关系推断部分类型参数；推断失败或 API 意图不清时可显式指定类型参数。Go 1.27 进一步扩展了泛型函数的类型推断：当泛型函数被赋给具有匹配函数类型的变量、进行相应函数类型转换，或出现在可由目标函数类型约束的赋值上下文中时，编译器可以推断类型参数。设计 API 时仍不要依赖过于隐晦的推断链路。
+编译器可从普通参数、上下文和约束关系推断部分类型参数；推断失败或 API 意图不清时可显式指定类型参数。Go 1.27 将泛型函数推断扩展到函数类型赋值/转换等上下文：当目标函数类型已知时，编译器可据此推断泛型函数的类型参数。
+
+~~~go
+import "fmt"
+
+type IntFormatter func(int) string
+
+func GenericFormatter[T any](v T) string {
+    return fmt.Sprint(v)
+}
+
+var formatter IntFormatter = GenericFormatter
+formatters := []IntFormatter{GenericFormatter}
+converted := IntFormatter(GenericFormatter)
+~~~
+
+以上上下文会将 `T` 推断为 `int`。设计 API 时仍要让目标函数类型清晰，不要依赖过于隐晦的推断链路。
 
 ```go
 func Map[S ~[]E, E any, R any](src S, fn func(E) R) []R {
