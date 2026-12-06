@@ -317,7 +317,7 @@ Go 1.26 将此前在 Go 1.25 中以实验形式提供的 Green Tea GC 默认启�
 工程上需要注意：
 - GC 的总体成本仍取决于 live heap、分配速率、指针密度、对象生命周期、CPU 配额和请求负载；Green Tea GC 不会消除高分配率或大对象存活带来的成本。
 - 升级 Go 1.26 后，应在相同数据集、流量模型和容器资源限制下重新建立 GC CPU、吞吐、P99、分配速率和内存峰值基线。
-- Go 1.26 提供构建时实验开关 `GOEXPERIMENT=nogreenteagc` 作为临时退出机制；这是工具链实验配置，不应作为长期生产调优的默认方案。官方说明该退出选项预计在 Go 1.27 移除。
+- Go 1.26 提供构建时实验开关 `GOEXPERIMENT=nogreenteagc` 作为临时退出机制。Go 1.26 发布说明曾预计该选项会在 Go 1.27 移除；但在 Go 1.27.0 中，`internal/goexperiment.Flags` 仍保留 `GreenTeaGC`，`internal/buildcfg.ParseGOEXPERIMENT` 也仍支持通过 `no` 前缀关闭基线启用的实验项，因此 `nogreenteagc` 在该工具链版本仍可用。它仍属于构建期回退开关，不应作为长期生产调优的默认方案；升级版本时应核验目标工具链。
 - 不要把 GC 实现升级前后的 profile 变化直接归因于业务代码；对比时必须记录 Go 版本、构建参数和运行环境。
 
 **Go 1.26 的 Runtime 诊断补充：**
@@ -683,6 +683,8 @@ Go 高并发服务的性能分析，我会从 runtime 调度、网络 IO、内�
 - [Go diagnostics](https://go.dev/doc/diagnostics)
 - [Go pprof blog](https://go.dev/blog/pprof)
 - [Go runtime source](https://github.com/golang/go/tree/master/src/runtime)
+- [Go 1.27.0 experiment flags](https://github.com/golang/go/blob/go1.27.0/src/internal/goexperiment/flags.go)
+- [Go 1.27.0 GOEXPERIMENT parser](https://github.com/golang/go/blob/go1.27.0/src/internal/buildcfg/exp.go)
 - [Go 1.25 Release Notes：Container-aware GOMAXPROCS](https://go.dev/doc/go1.25)
 - [Go 1.26 Release Notes：Green Tea GC、Scheduler Metrics 与 Goroutine Leak Profile](https://go.dev/doc/go1.26)
 - [Go 1.27 Release Notes：Goroutine Leak Profile 正式可用](https://go.dev/doc/go1.27)
