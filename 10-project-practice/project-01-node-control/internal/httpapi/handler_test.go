@@ -54,6 +54,44 @@ func (m *memoryRepository) ListNodes(_ context.Context,p repository.ListNodesPar
 	end:=start+p.Limit; if end>len(all) { end=len(all) }
 	return all[start:end],len(all),nil
 }
+func (m *memoryRepository) Heartbeat(_ context.Context, p repository.HeartbeatParams) (repository.HeartbeatResult, error) {
+	n, ok := m.nodes[p.NodeID]
+	if !ok { return repository.HeartbeatResult{}, repository.ErrNotFound }
+	if n.AgentSessionID != p.SessionID { return repository.HeartbeatResult{}, repository.ErrSessionMismatch }
+	if p.Sequence <= n.LastHeartbeatSequence { return repository.HeartbeatResult{}, repository.ErrStaleHeartbeat }
+	now := p.Now
+	n.LastHeartbeatSequence = p.Sequence
+	n.LastHeartbeatAt = &now
+	n.HealthStatus = p.HealthStatus
+	if p.AgentVersion != "" { n.AgentVersion = p.AgentVersion }
+	if p.AppliedConfigVersion > n.AppliedConfigVersion { n.AppliedConfigVersion = p.AppliedConfigVersion }
+	if n.LifecycleState == domain.StateSuspect { n.LifecycleState = domain.StateOnline }
+	if n.LifecycleState == domain.StateOffline && p.HealthStatus != domain.HealthUnhealthy {
+		n.LifecycleState = domain.StateRecovering
+		if p.HealthStatus == domain.HealthHealthy { n.RecoveryHealthySince = &now }
+	}
+	if n.LifecycleState == domain.StateRecovering {
+		switch p.HealthStatus {
+		case domain.HealthUnhealthy:
+			n.LifecycleState = domain.StateOffline
+			n.RecoveryHealthySince = nil
+		case domain.HealthUnknown:
+			n.RecoveryHealthySince = nil
+		case domain.HealthHealthy:
+			if n.RecoveryHealthySince == nil { n.RecoveryHealthySince = &now }
+			if now.Sub(*n.RecoveryHealthySince) >= p.RecoveryWindow {
+				n.LifecycleState = domain.StateOnline
+				n.RecoveryHealthySince = nil
+			}
+		}
+	}
+	n.UpdatedAt = now
+	m.nodes[p.NodeID] = n
+	return repository.HeartbeatResult{Node:n}, nil
+}
+func (m *memoryRepository) ScanLifecycle(context.Context, repository.ScanLifecycleParams) (int, error) {
+	return 0, nil
+}
 func (m *memoryRepository) Ping(context.Context) error { return nil }
 func (m *memoryRepository) Close() error { return nil }
 
@@ -122,3 +160,67 @@ func TestHealthAndReadiness(t *testing.T) {
 }
 
 var _ repository.Repository = (*memoryRepository)(nil)
+
+
+func TestHeartbeatEndpointRejectsStaleSequenceAndSession(t *testing.T) {
+	repo := newMemoryRepository()
+	token := "agent-token-012345678901234567890123456789"
+	handler := New(repo, Config{
+		AgentTokens: map[string]string{"edge-001": token},
+		RecoveryWindow: 10 * time.Second,
+		RecoveryHeartbeatGap: 5 * time.Second,
+	})
+	registerBody := "{\"node_id\":\"edge-001\",\"region\":\"tw-central\",\"registration_id\":\"123e4567-e89b-42d3-a456-426614174000\"}"
+	register := httptest.NewRequest(http.MethodPost, "/api/v1/nodes/register", strings.NewReader(registerBody))
+	register.Header.Set("Content-Type", "application/json")
+	register.Header.Set("Authorization", "Bearer "+token)
+	registerResponse := httptest.NewRecorder()
+	handler.ServeHTTP(registerResponse, register)
+	if registerResponse.Code != http.StatusCreated {
+		t.Fatalf("register status=%d body=%s", registerResponse.Code, registerResponse.Body.String())
+	}
+	var registered map[string]any
+	if err := json.Unmarshal(registerResponse.Body.Bytes(), &registered); err != nil { t.Fatal(err) }
+	session, _ := registered["agent_session_id"].(string)
+
+	send := func(session string, sequence int64) *httptest.ResponseRecorder {
+		body := "{\"agent_session_id\":\"" + session + "\",\"sequence\":" + strconv.FormatInt(sequence, 10) + ",\"agent_version\":\"0.2.0\",\"applied_config_version\":7,\"health\":{\"status\":\"healthy\"}}"
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/nodes/edge-001/heartbeat", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	first := send(session, 1)
+	if first.Code != http.StatusOK { t.Fatalf("first heartbeat status=%d body=%s", first.Code, first.Body.String()) }
+	stale := send(session, 1)
+	if stale.Code != http.StatusConflict || !strings.Contains(stale.Body.String(), "stale_heartbeat") {
+		t.Fatalf("duplicate heartbeat response=%d %s", stale.Code, stale.Body.String())
+	}
+	wrongSession := send("older-session", 2)
+	if wrongSession.Code != http.StatusConflict || !strings.Contains(wrongSession.Body.String(), "stale_session") {
+		t.Fatalf("old session response=%d %s", wrongSession.Code, wrongSession.Body.String())
+	}
+	node := repo.nodes["edge-001"]
+	if node.LastHeartbeatSequence != 1 || node.AppliedConfigVersion != 7 {
+		t.Fatalf("stale heartbeat modified node: %+v", node)
+	}
+}
+
+func TestHeartbeatRejectsInvalidHealthStatus(t *testing.T) {
+	repo := newMemoryRepository()
+	token := "agent-token-012345678901234567890123456789"
+	node := domain.Node{ID:"edge-001",AgentSessionID:"current-session",LifecycleState:domain.StateOnline}
+	repo.nodes[node.ID] = node
+	h := New(repo, Config{AgentTokens:map[string]string{node.ID:token}})
+	body := "{\"agent_session_id\":\"current-session\",\"sequence\":1,\"health\":{\"status\":\"green\"}}"
+	r := httptest.NewRequest(http.MethodPost,"/api/v1/nodes/edge-001/heartbeat",strings.NewReader(body))
+	r.Header.Set("Content-Type","application/json")
+	r.Header.Set("Authorization","Bearer "+token)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w,r)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(),"invalid_health_status") {
+		t.Fatalf("invalid health response=%d body=%s",w.Code,w.Body.String())
+	}
+}
