@@ -533,12 +533,12 @@ var (
 )
 
 type AuthorityProof struct {
-	ClusterID  string
-	LeaderID   string
-	Epoch      uint64
+	ClusterID   string
+	LeaderID    string
+	Epoch       uint64
 	CommitIndex uint64
-	QuorumOK   bool
-	ValidUntil time.Time
+	QuorumOK    bool
+	ValidUntil  time.Time
 }
 
 type CommitReceipt struct {
