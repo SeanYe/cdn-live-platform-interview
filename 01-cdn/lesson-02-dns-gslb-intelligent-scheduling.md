@@ -74,6 +74,10 @@ ECS 是否可用取决于递归 DNS、权威 DNS 和隐私策略的支持情况�
 
 ## 三、DNS 调度的边界与局限
 
+本课的调度对象是 **用户 / 递归解析视角 → CDN Edge**，决策通常发生在 DNS 解析阶段，输出是一个或多个接入 Edge 地址。它不负责 Edge 缓存 MISS 后选择哪个 Origin。
+
+Edge → Origin 是另一条回源决策链，触发点是边缘节点需要向源站获取或重新验证内容，详见 [第十三课：CDN 回源调度与源站负载均衡](lesson-13-origin-routing-and-load-balancing.md) 和 [第十四课：CDN 回源动态调度算法设计](lesson-14-dynamic-origin-scheduling-algorithm.md)。两者可以共享健康、容量、策略版本和控制面治理原则，但候选对象、触发时机、数据面位置和效果指标不能混用。尤其不能用 DNS TTL 解释一次回源请求的源站切换时延。
+
 DNS 调度通常发生在域名解析阶段，而不是每一个 HTTP 请求阶段。
 
 主要限制：
