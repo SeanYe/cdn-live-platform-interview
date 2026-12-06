@@ -115,7 +115,7 @@ func (s *Store) RegisterNode(ctx context.Context,p repository.RegisterNodeParams
 	eventType,reason := "Registered","new_node"
 	if !isNew { eventType,reason = "AgentSessionRotated","new_agent_session" }
 	fromState,toState := any(nil),domain.StateOnline
-	if !isNew { fromState = oldState }
+	if !isNew { fromState,toState = oldState,oldState } // Session rotation does not prove the node is healthy.
 	if _,err := tx.ExecContext(ctx,"INSERT INTO node_events (node_id,event_type,from_state,to_state,observed_at,reason) VALUES (?,?,?,?,?,?)",p.NodeID,eventType,fromState,toState,nowText,reason); err != nil {
 		return repository.RegisterNodeResult{},fmt.Errorf("record registration event: %w",err)
 	}
