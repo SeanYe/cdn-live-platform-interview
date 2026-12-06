@@ -127,13 +127,21 @@ record "agent-register" "PASS" "Agent child process registered and sent accepted
 
 START=$SECONDS
 kill -STOP "$LOSS_AGENT_PID"
-wait_node_state "$LOSS_NODE_ID" Offline 12 0 || { echo "paused Agent did not transition to Offline" >&2; exit 1; }
-record "agent-loss" "PASS" "SIGSTOP paused the real Agent process; lifecycle reached Offline" "$((SECONDS - START))"
+wait_node_state "$LOSS_NODE_ID" Suspect 8 0 || { echo "paused Agent did not transition to Suspect" >&2; exit 1; }
+record "agent-suspect" "PASS" "heartbeat age crossed the 2s suspect threshold" "$((SECONDS - START))"
+
+START=$SECONDS
+wait_node_state "$LOSS_NODE_ID" Offline 8 0 || { echo "paused Agent did not transition to Offline" >&2; exit 1; }
+record "agent-loss" "PASS" "real Agent remained SIGSTOPed; heartbeat age crossed the 4s offline threshold" "$((SECONDS - START))"
 
 START=$SECONDS
 kill -CONT "$LOSS_AGENT_PID"
-wait_node_state "$LOSS_NODE_ID" Online 12 1 || { echo "resumed Agent did not recover to Online" >&2; exit 1; }
-record "agent-recovery" "PASS" "SIGCONT resumed Agent; healthy heartbeats completed recovery window" "$((SECONDS - START))"
+wait_node_state "$LOSS_NODE_ID" Recovering 8 1 || { echo "resumed Agent did not enter Recovering" >&2; exit 1; }
+record "agent-recovering" "PASS" "resumed Agent sent healthy heartbeat and entered Recovering" "$((SECONDS - START))"
+
+START=$SECONDS
+wait_node_state "$LOSS_NODE_ID" Online 8 1 || { echo "recovery window did not return node to Online" >&2; exit 1; }
+record "agent-recovery" "PASS" "continuous healthy heartbeats completed the 2s recovery window" "$((SECONDS - START))"
 
 START=$SECONDS
 kill -TERM "$CONTROL_PID"
