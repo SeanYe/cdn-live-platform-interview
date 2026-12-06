@@ -135,9 +135,7 @@ func run() error {
 		timer := time.NewTimer(cfg.HeartbeatPeriod)
 		select {
 		case <-ctx.Done():
-			if !timer.Stop() {
-				<-timer.C
-			}
+			timer.Stop()
 			return nil
 		case <-timer.C:
 		}
