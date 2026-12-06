@@ -345,7 +345,7 @@ sequence 仅用于识别同一 Agent 会话内的重复/乱序心跳，不作为
 - 重复/乱序序号返回稳定 stale_heartbeat；旧会话返回 stale_session，均不刷新心跳时间。
 - 已实现 Online → Suspect → Offline 超时转换，以及 Offline → Recovering → Online 连续健康窗口。
 - healthy 启动/延续恢复窗口；unknown 中断窗口；unhealthy 使恢复节点回到 Offline。
-- 后台扫描器按批次处理，SQL 同时校验节点旧状态及 COALESCE(last_heartbeat_at, registered_at) <= cutoff，仅成功 CAS 后写入事件。
+- 后台扫描器按批次处理，SQL 同时校验节点旧状态及活动时间 cutoff；活动时间按 last_heartbeat_at → 当前 Session 的 registration_requests.created_at → registered_at 回退，仅成功 CAS 后写入事件。
 - 新增 SQLite v2/v3 migration，保留 P0 v1 数据并增加健康摘要及可选 CPU/连接数指标；会话轮换清空旧进程指标。超时判定使用服务端接收时间；当前 Session 的首条心跳到达前，以该 Session 对应 registration_requests.created_at 作为活动起点，避免沿用首次注册时间误判重启节点。
 - 新增 cmd/agent 周期心跳进程，可在本机启动多个模拟节点。
 - 验证：HTTP/API、SQLite v1→v3 升级、幂等/旧会话、状态转换、恢复窗口、unhealthy、心跳与扫描竞争；CI 执行 go test、go test -race 和 go build。
