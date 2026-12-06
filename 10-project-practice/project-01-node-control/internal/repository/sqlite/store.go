@@ -164,7 +164,7 @@ func (s *Store) RegisterNode(ctx context.Context, p repository.RegisterNodeParam
 			p.NodeID, p.Region, p.ISP, p.AgentVersion, session, domain.StateOnline, nowText, nowText)
 	} else {
 		_, err = tx.ExecContext(ctx,
-			"UPDATE nodes SET region=?,isp=?,agent_version=?,agent_session_id=?,last_heartbeat_sequence=0,last_heartbeat_at=NULL,recovery_healthy_since=NULL,health_status='unknown',updated_at=? WHERE node_id=?",
+			"UPDATE nodes SET region=?,isp=?,agent_version=?,agent_session_id=?,last_heartbeat_sequence=0,last_heartbeat_at=NULL,recovery_healthy_since=NULL,health_status='unknown',cpu_utilization=NULL,active_connections=NULL,updated_at=? WHERE node_id=?",
 			p.Region, p.ISP, p.AgentVersion, session, nowText, p.NodeID)
 	}
 	if err != nil {
@@ -381,8 +381,8 @@ func (s *Store) ScanLifecycle(ctx context.Context, p repository.ScanLifecyclePar
 		}
 		cutoff := stamp(now.Add(-rule.timeout))
 		rows, err := tx.QueryContext(ctx, `SELECT node_id FROM nodes
-			WHERE lifecycle_state=? AND COALESCE(last_heartbeat_at,registered_at) <= ?
-			ORDER BY COALESCE(last_heartbeat_at,registered_at) ASC,node_id ASC LIMIT ?`,
+			WHERE lifecycle_state=? AND COALESCE(last_heartbeat_at,(SELECT created_at FROM registration_requests WHERE session_id=nodes.agent_session_id),registered_at) <= ?
+			ORDER BY COALESCE(last_heartbeat_at,(SELECT created_at FROM registration_requests WHERE session_id=nodes.agent_session_id),registered_at) ASC,node_id ASC LIMIT ?`,
 			rule.state, cutoff, remaining,
 		)
 		if err != nil {
@@ -409,7 +409,7 @@ func (s *Store) ScanLifecycle(ctx context.Context, p repository.ScanLifecyclePar
 			result, err := tx.ExecContext(ctx, `UPDATE nodes SET
 				lifecycle_state=?, health_status='unknown', recovery_healthy_since=NULL, updated_at=?
 				WHERE node_id=? AND lifecycle_state=?
-				AND COALESCE(last_heartbeat_at,registered_at) <= ?`,
+				AND COALESCE(last_heartbeat_at,(SELECT created_at FROM registration_requests WHERE session_id=nodes.agent_session_id),registered_at) <= ?`,
 				rule.next, stamp(now), candidate.nodeID, candidate.state, cutoff,
 			)
 			if err != nil {
