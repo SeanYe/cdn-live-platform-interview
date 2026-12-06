@@ -644,6 +644,7 @@ type Resolution struct {
 	WinnerID   string
 	Coalesced  []string
 	Superseded []string
+	Deferred   []string
 	Reason     string
 }
 
@@ -748,7 +749,7 @@ func Arbitrate(claims []Claim, now time.Time) Result {
 			result.Resolutions = append(result.Resolutions, Resolution{
 				Key:        key,
 				Status:     "HOLD_CONFLICT",
-				Superseded: sorted(superseded),
+				Deferred:   sorted(superseded),
 				Reason:     "TOP_PRIORITY_AMBIGUOUS",
 			})
 			continue
@@ -846,11 +847,16 @@ func TestEqualPriorityDifferentActionsHold(t *testing.T) {
 	b := a
 	b.ID = "claim-cost-2"
 	b.Value = "semantic:raise-preference"
+	lower := a
+	lower.ID = "claim-experiment"
+	lower.Priority = PriorityExperiment
 
-	got := Arbitrate([]Claim{a, b}, now)
+	got := Arbitrate([]Claim{a, b, lower}, now)
 	if len(got.Resolutions) != 1 ||
-		got.Resolutions[0].Status != "HOLD_CONFLICT" {
-		t.Fatalf("want HOLD_CONFLICT, got %+v", got)
+		got.Resolutions[0].Status != "HOLD_CONFLICT" ||
+		len(got.Resolutions[0].Deferred) != 1 ||
+		got.Resolutions[0].Deferred[0] != "claim-experiment" {
+		t.Fatalf("want HOLD_CONFLICT with deferred lower claim, got %+v", got)
 	}
 }
 
@@ -980,7 +986,8 @@ func TestAmbiguousResultIsInputOrderIndependent(t *testing.T) {
 - 示例只仲裁已经完成作用域原子化的同一资源键；没有实现 Prefix Trie、时间窗口切分和 Provider/Peer/PoP 继承展开。
 - 示例中的 Authorized、EvidenceFresh 和 Approved 是上游校验结果，不是自行可信的调用方布尔值；生产系统必须从权限服务、证据服务和审批记录中加载。
 - 示例只输出仲裁结果，不负责持久化 Decision Log、不负责全局容量求解，也不连接 GoBGP/FRR。
-- 同优先级不同动作时进入 HOLD，体现确定性与安全优先，不代表所有组织都必须采用相同类别顺序。
+- 同优先级不同动作时进入 HOLD；较低优先级候选标记为 Deferred，而不是在未确定 Winner 时错误地记成 Superseded。
+- Priority 使用严格枚举；维护、人工覆盖和紧急处置需要各自的审批引用或授权凭据。
 - 等价动作的合并只合并逻辑 Claim；物理设备配置仍需在 Route Executor 侧合并生成单一设备事务。
 
 ## 15. 全局约束验证：局部胜出之后还要再验一次
