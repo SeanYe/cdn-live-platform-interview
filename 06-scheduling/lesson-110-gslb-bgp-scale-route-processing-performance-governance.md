@@ -295,6 +295,8 @@ RFC 5291 定义 Outbound Route Filtering（ORF），让 BGP Speaker 可以向邻
 
 普通 BGP 对同一 NLRI 通常只向邻居公告选定的一条路径。RFC 7911 定义 ADD-PATH，允许在同一前缀下公告多条路径，并为每条路径附带 Path Identifier。
 
+ADD-PATH 不是只在一端打开的本地配置。按 RFC 7911，能力按 AFI/SAFI 协商：发送方必须声明自己可以发送多路径，且必须收到对端可接收多路径的能力，才可按 Prefix + Path Identifier 的组合处理多条路径。Path Identifier 由发送方本地分配，不是全网稳定的路径身份；撤回和更新必须使用对应会话中协商的 ADD-PATH 编码与标识。
+
 它能帮助：
 - 减轻 Route Reflector 场景中的路径隐藏。
 - 向下游提供多个候选路径。
