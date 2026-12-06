@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -176,7 +177,7 @@ func loadConfig() (agentConfig, error) {
 	}
 	if raw := strings.TrimSpace(os.Getenv("AGENT_CPU_UTILIZATION")); raw != "" {
 		value, err := strconv.ParseFloat(raw, 64)
-		if err != nil || value < 0 || value > 1 {
+		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) || value < 0 || value > 1 {
 			return agentConfig{}, errors.New("AGENT_CPU_UTILIZATION must be between 0 and 1")
 		}
 		cfg.CPUUtilization = &value
