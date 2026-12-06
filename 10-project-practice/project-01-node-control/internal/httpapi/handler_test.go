@@ -230,3 +230,25 @@ func TestHeartbeatRejectsInvalidHealthStatus(t *testing.T) {
 		t.Fatalf("invalid health response=%d body=%s",w.Code,w.Body.String())
 	}
 }
+
+
+func TestHeartbeatRejectsOutOfRangeMetrics(t *testing.T) {
+	repo := newMemoryRepository()
+	token := "agent-token-012345678901234567890123456789"
+	repo.nodes["edge-001"] = domain.Node{ID:"edge-001",AgentSessionID:"current-session",LifecycleState:domain.StateOnline}
+	h := New(repo, Config{AgentTokens:map[string]string{"edge-001":token}})
+	cases := []string{
+		"{\"agent_session_id\":\"current-session\",\"sequence\":1,\"health\":{\"status\":\"healthy\",\"cpu_utilization\":1.1}}",
+		"{\"agent_session_id\":\"current-session\",\"sequence\":1,\"health\":{\"status\":\"healthy\",\"active_connections\":-1}}",
+	}
+	for _, body := range cases {
+		r := httptest.NewRequest(http.MethodPost,"/api/v1/nodes/edge-001/heartbeat",strings.NewReader(body))
+		r.Header.Set("Content-Type","application/json")
+		r.Header.Set("Authorization","Bearer "+token)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w,r)
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(),"invalid_health_metric") {
+			t.Fatalf("invalid metric response=%d body=%s",w.Code,w.Body.String())
+		}
+	}
+}
