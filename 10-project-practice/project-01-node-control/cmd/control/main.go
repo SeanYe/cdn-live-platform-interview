@@ -53,6 +53,7 @@ func run() error {
 			AgentTokens:          cfg.AgentTokens,
 			AdminToken:           cfg.AdminToken,
 			HeartbeatInterval:    cfg.HeartbeatInterval,
+			OfflineAfter:          cfg.OfflineAfter,
 			RecoveryWindow:       cfg.RecoveryWindow,
 			RecoveryHeartbeatGap: cfg.RecoveryHeartbeatGap,
 		}),
