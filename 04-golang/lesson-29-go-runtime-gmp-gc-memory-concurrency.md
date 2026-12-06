@@ -310,7 +310,7 @@ go tool pprof http://127.0.0.1:6060/debug/pprof/allocs
 
 关注 GC 周期与触发频率、每轮 GC CPU 时间、HeapAlloc/HeapInuse/HeapIdle/HeapReleased、分配速率、live heap 趋势，以及 RSS 与 Go heap 是否明显偏离。
 
-### 6.7 Go 1.26：Green Tea GC 与运行时诊断能力
+### 6.7 Go 1.26～1.27：Green Tea GC 与运行时诊断能力
 
 Go 1.26 将此前在 Go 1.25 中以实验形式提供的 Green Tea GC 默认启用。它主要改进小对象标记与扫描的局部性和 CPU 可扩展性；官方给出的收益区间是特定真实负载下 GC 开销可能降低约 10%～40%，并非所有服务都能获得该幅度，也不能直接换算成端到端延迟提升。
 
@@ -335,10 +335,12 @@ Go 1.26 将此前在 Go 1.25 中以实验形式提供的 Green Tea GC 默认启�
 
 这些调度状态计数是近似值，不保证各状态相加等于 live goroutine 总数；例如运行中、Runnable、waiting 等采样值可能受统计时序影响。累计创建数是单调累计计数，不是当前存活数。指标名称与可用性应以目标 Go 版本的 `runtime/metrics` 文档及 `metrics.All()` 返回的描述为准。采集端应允许指标集合随 Go 版本变化，不要硬编码假设所有运行时版本都提供相同指标。goroutine 状态指标是聚合信号，定位具体阻塞栈仍需 goroutine profile 或 trace。
 
-Go 1.26 还提供实验性的 goroutine leak profile：
-- 构建时设置 `GOEXPERIMENT=goroutineleakprofile` 后，可通过 `runtime/pprof` 的 `goroutineleak` profile 以及 `net/http/pprof` 的 `/debug/pprof/goroutineleak` 端点查看疑似泄漏 goroutine。
-- 该实验主要识别阻塞在 channel、Mutex、Cond 等并发原语上且从 runtime 的可达性分析看不可能再解除阻塞的 goroutine；若阻塞原语仍可从全局变量或可运行 goroutine 的局部变量到达，检测器可能无法识别。它不是对所有“业务上不再需要但仍可运行”的 goroutine 的通用检测器。
-- 该能力仍是实验特性，不能替代 goroutine 生命周期设计、取消传播、队列容量治理和常规 goroutine profile。
+Go 1.26 首次以实验方式提供 goroutine leak profile；Go 1.27 已将其提升为正式功能：
+
+- **Go 1.26：** 需要在构建时设置 `GOEXPERIMENT=goroutineleakprofile`，之后可通过 `runtime/pprof` 的 `goroutineleak` profile 或 `net/http/pprof` 的 `/debug/pprof/goroutineleak` 端点查看。
+- **Go 1.27 及以后：** 该 profile 已正式可用，不再需要设置实验开关；`goroutineleakprofile` 这个 `GOEXPERIMENT` 设置已删除。
+- 它主要识别阻塞在 channel、`sync.Mutex`、`sync.Cond` 等并发原语上，且从 runtime 可达性分析看不可能再解除阻塞的 goroutine。若阻塞原语仍可从全局变量或可运行 goroutine 的局部变量到达，检测器可能无法识别。
+- 它不是对所有“业务上不再需要但仍可运行”的 goroutine 的通用检测器，也不能替代 goroutine 生命周期设计、取消传播、队列容量治理和常规 goroutine profile。
 
 ## 7. 并发原语与 Go Memory Model
 
@@ -646,7 +648,7 @@ GOGC 调整基于堆增长目标的 GC 触发策略；GOMEMLIMIT 为 runtime 管
 区分 Go heap 与进程总内存，检查 goroutine/线程栈、mmap、cgo/native 分配、共享库、内核缓冲区以及 runtime 内存归还情况；结合 pmap、/proc、cgroup 指标和时间序列定位，不能仅凭 HeapAlloc 下结论。
 
 ### Q10：如何定位 goroutine 泄漏？
-观察 goroutine 数趋势，采集 goroutine profile，按阻塞栈分类，检查 channel、锁、网络 IO、context、timer/ticker 和 worker 退出条件；修复后用压测验证数量能够回落。
+观察 goroutine 数趋势，采集 goroutine profile，按阻塞栈分类，检查 channel、锁、网络 IO、context、timer/ticker 和 worker 退出条件。Go 1.27+ 还可使用正式的 `goroutineleak` profile 辅助定位永久阻塞在并发原语上的一类泄漏；Go 1.26 需启用实验开关。该 profile 依赖可达性分析，无法识别所有泄漏。修复后用压测验证数量能够回落。
 
 ### Q11：什么时候用 Mutex，什么时候用 Channel？
 保护共享复合状态通常用 Mutex；任务移交、事件通知和 goroutine 协作可用 Channel。根据所有权模型、阻塞行为和性能数据选择，不存在绝对优劣。
