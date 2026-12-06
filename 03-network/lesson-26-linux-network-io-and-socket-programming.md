@@ -14,6 +14,8 @@
 - Go netpoll、goroutine 与 epoll 的协作。
 - 高并发服务的连接管理、资源限制、超时和故障排查。
 
+**本课边界：**本课主责是 Socket API、TCP 连接与收发缓冲区、阻塞/非阻塞 IO、epoll 就绪通知和 Reactor；接收/发送路径中的 DMA、驱动、NAPI、RSS/RPS、softirq 仅作为端到端路径概览，不在这里展开硬件队列与内核包处理细节，深入内容见 [Linux 第五十六课：网卡收发路径、NAPI 与高 PPS 排障](../05-linux/lesson-56-linux-nic-rx-tx-napi-softirq-rss-high-pps.md)。softirq 与应用线程的 CPU 竞争、亲和性和 cgroup throttling 见 [Linux 第五十七课](../05-linux/lesson-57-linux-cpu-scheduler-cfs-eevdf-affinity-numa-cgroup.md)。本课中的 Go netpoll 段落只解释网络 IO 抽象如何使用就绪通知；G/P/M、pollDesc、netpoller 与 scheduler 的 Runtime 内部协作见 [Go 第二十九课](../04-golang/lesson-29-go-runtime-gmp-gc-memory-concurrency.md)。
+
 ## 2. Socket 与文件描述符
 
 Socket 是进程使用内核网络协议栈的接口。Linux 将 socket 暴露为文件描述符（FD），应用通过 `read/write`、`recv/send`、`accept` 等系统调用操作它。
