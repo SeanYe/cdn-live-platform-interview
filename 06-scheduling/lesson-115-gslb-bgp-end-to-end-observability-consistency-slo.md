@@ -514,6 +514,40 @@ Change
 
 Prometheus 文档明确说明，Histogram 可以聚合多个实例的观测，再通过 histogram_quantile 计算分位数；直接平均多个 Summary 的预计算 Quantile 通常没有统计意义。<https://prometheus.io/docs/practices/histograms/>
 
+### 10.4 PromQL 查询示例
+
+对 Classic Histogram，可以按阶段聚合所有实例，再计算 p99：
+
+~~~promql
+histogram_quantile(
+  0.99,
+  sum by (le, stage) (
+    rate(bgp_change_stage_latency_seconds_bucket[5m])
+  )
+)
+~~~
+
+端到端延迟应使用独立的 Change 级 Histogram，而不是将阶段分位数相加：
+
+~~~promql
+histogram_quantile(
+  0.99,
+  sum by (le, change_class) (
+    rate(bgp_change_end_to_end_seconds_bucket[1h])
+  )
+)
+~~~
+
+提交成功率的一个基础表达式：
+
+~~~promql
+sum(increase(bgp_policy_commit_total{result="success"}[30d]))
+/
+sum(increase(bgp_policy_commit_total[30d]))
+~~~
+
+以上查询假设指标已按稳定的低基数标签设计。实际 SLO 还需将取消、授权拒绝、人工中止和不合格请求的分母处理规则明确化，并按变更类别分别计算，不能把所有业务等级混在一起。
+
 ### 10.4 采样与保留成本
 
 - Metrics 用于连续 SLI 计算，应保证覆盖稳定。
