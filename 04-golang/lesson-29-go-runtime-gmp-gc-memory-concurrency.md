@@ -685,6 +685,7 @@ Go 高并发服务的性能分析，我会从 runtime 调度、网络 IO、内�
 - [Go runtime source](https://github.com/golang/go/tree/master/src/runtime)
 - [Go 1.25 Release Notes：Container-aware GOMAXPROCS](https://go.dev/doc/go1.25)
 - [Go 1.26 Release Notes：Green Tea GC、Scheduler Metrics 与 Goroutine Leak Profile](https://go.dev/doc/go1.26)
+- [Go 1.27 Release Notes：Goroutine Leak Profile 正式可用](https://go.dev/doc/go1.27)
 - [Go runtime/metrics](https://pkg.go.dev/runtime/metrics)
 - [Go context package](https://pkg.go.dev/context)
 - [Go sync/atomic package](https://pkg.go.dev/sync/atomic)
