@@ -42,6 +42,7 @@
 - [第一百课：DNS 调度的多运营商、多地域实测与解析质量评估](lesson-100-dns-multi-isp-multi-region-measurement-quality-evaluation.md)：深入多地域/运营商探测点、递归解析器识别、缓存行为差异、DNS 答案质量、实际连接与 PoP 归因、真实用户遥测、策略效果评估和故障诊断。
 - [第一百零一课：GSLB 调度策略与真实用户体验的闭环优化](lesson-101-gslb-real-user-experience-feedback-optimization.md)：深入 RUM 数据质量、体验指标体系、策略版本归因、样本偏差与抗噪聚合、硬约束下的体验评分、反馈控制稳定性、多控制器仲裁、灰度与安全回滚。
 - [第一百零二课：GSLB 调度系统的智能诊断与根因分析（RCA）](lesson-102-gslb-intelligent-diagnostics-root-cause-analysis.md)：深入跨层故障域、诊断拓扑、事件时间与数据质量、症状/证据/假设模型、多源信号关联、根因置信度与因果边界、LLM 辅助诊断、RCA 报告及自动处置护栏。
+- [第一百零三课：GSLB 调度系统的容量预测与智能资源规划](lesson-103-gslb-capacity-forecasting-intelligent-resource-planning.md)：深入分层需求预测、数据治理、时序模型、预测区间与滚动回测、多资源容量画像、N-1/N-k 故障承接、扩缩容提前量、版本化容量预算及预测进入调度的安全边界。
 
 ## 学习目标
 
