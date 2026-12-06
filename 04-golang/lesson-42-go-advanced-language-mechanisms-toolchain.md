@@ -106,9 +106,12 @@ func (s IntSlice) Map[T any](fn func(int) T) []T {
     return result
 }
 
-// Go 1.27+：T 可从回调的返回类型推断
-values := IntSlice{1, 2, 3}
-names := values.Map(strconv.Itoa)
+func example() {
+    // Go 1.27+：T 可从回调的返回类型推断为 string
+    values := IntSlice{1, 2, 3}
+    names := values.Map(strconv.Itoa)
+    _ = names
+}
 ~~~
 
 使用边界：
