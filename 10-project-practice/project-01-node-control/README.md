@@ -1,6 +1,6 @@
 # 项目一：Go CDN 节点管理与监控模拟
 
-> 状态：P0 初始切片已实现（注册、查询、SQLite 持久化及测试）；P1–P3 中的心跳状态机、Agent、配置发布、监控和故障演练尚未实现。本文其余“应实现”内容均为后续计划。
+> 状态：P0、P1 已实现。P1 包含心跳 API、Session/Sequence 防重放、Online/Suspect/Offline/Recovering 状态机、分页超时扫描 CAS、模拟 Agent 和并发测试。P2 配置发布/灰度、P3 可观测与故障演练仍未实现。
 
 ## 1. 项目目标
 
@@ -256,10 +256,14 @@ sequence 仅用于识别同一 Agent 会话内的重复/乱序心跳，不作为
 {
   "server_time": "2026-12-04T08:00:00Z",
   "lifecycle_state": "Online",
+  "health_status": "healthy",
   "desired_config_version": 8,
+  "applied_config_version": 7,
   "heartbeat_interval_seconds": 5
 }
 ```
+
+重复/乱序 sequence 返回 HTTP 409、错误码 stale_heartbeat；会话已轮换返回 HTTP 409、错误码 stale_session。两者均不会更新 last_heartbeat_at。
 
 ## 7. 配置发布与应用确认
 
@@ -335,11 +339,15 @@ sequence 仅用于识别同一 Agent 会话内的重复/乱序心跳，不作为
 - 实现注册、查询和 API 错误模型。
 - 验收：干净环境按 README 命令启动；注册数据可持久化；单测和集成测试通过。
 
-### P1：心跳与状态机
-- Agent 注册和周期心跳。
-- 状态机与后台超时扫描。
-- 解决心跳与扫描并发竞争。
-- 验收：可启动多个 Agent；注入暂停/恢复后状态按阈值变化；重启后状态可恢复。
+### P1：心跳与状态机（已交付）
+- 已实现 POST /api/v1/nodes/{node_id}/heartbeat，验证节点级凭证、当前 agent_session_id 和严格递增的 sequence。
+- 重复/乱序序号返回稳定 stale_heartbeat；旧会话返回 stale_session，均不刷新心跳时间。
+- 已实现 Online → Suspect → Offline 超时转换，以及 Offline → Recovering → Online 连续健康窗口。
+- healthy 启动/延续恢复窗口；unknown 中断窗口；unhealthy 使恢复节点回到 Offline。
+- 后台扫描器按批次处理，SQL 同时校验节点旧状态及 COALESCE(last_heartbeat_at, registered_at) <= cutoff，仅成功 CAS 后写入事件。
+- 新增 SQLite v2 migration，保留 P0 v1 数据；超时判定使用服务端接收时间，首次心跳前以注册时间作为活动起点。
+- 新增 cmd/agent 周期心跳进程，可在本机启动多个模拟节点。
+- 验证：HTTP/API、SQLite v1→v2 升级、幂等/旧会话、状态转换、恢复窗口、unhealthy、心跳与扫描竞争；CI 执行 go test、go test -race 和 go build。
 
 ### P2：配置版本与灰度
 - 配置快照、Schema 校验、版本分配。
@@ -388,7 +396,7 @@ P0 当前实现覆盖节点注册和查询，不代表整个项目已经完成�
 - SQLite 重启持久化测试、注册冲突测试、API 认证测试和配置测试。
 - 独立 CI：go test、go test -race、go build。
 
-P0 暂不包含心跳接口、超时扫描器、Recovering 状态推进、运行中的模拟 Agent、配置快照与 rollout、Prometheus metrics 和故障演练。
+P0 的边界是注册与查询；心跳、状态机和 Agent 已在 P1 单独交付。P2 配置快照与 rollout、P3 Prometheus metrics 和故障演练仍未实现。
 
 ### 环境
 
@@ -435,3 +443,76 @@ go build ./...
 ~~~
 
 CI 执行上述命令。只有 CI 实际成功后，才将对应检查标为通过；提交代码本身不代表测试已经通过。
+
+
+## 15. P1 已交付实现与本地运行
+
+P1 在 P0 的同一工程上增量交付；现有 SQLite v1 数据启动时会自动迁移到 v2，不需要清空数据库。
+
+### 服务端阈值与默认值
+
+| 环境变量 | 默认值 | 语义 |
+|---|---:|---|
+| HEARTBEAT_INTERVAL | 5s | Agent 心跳间隔 |
+| NODE_SUSPECT_AFTER | 15s | Online 超过该心跳年龄后转 Suspect |
+| NODE_OFFLINE_AFTER | 30s | Suspect 超过该年龄后转 Offline |
+| NODE_RECOVERY_WINDOW | 20s | 连续 healthy 窗口 |
+| NODE_RECOVERY_HEARTBEAT_GAP | 15s | 恢复阶段允许的最大心跳间隔 |
+| NODE_SCAN_INTERVAL | 1s | 后台扫描周期 |
+| NODE_SCAN_BATCH_SIZE | 100 | 单次扫描最多推进的节点数（1–1000） |
+
+启动校验要求：NODE_OFFLINE_AFTER > NODE_SUSPECT_AFTER；NODE_SUSPECT_AFTER >= HEARTBEAT_INTERVAL；恢复心跳间隔不得小于心跳周期。所有时间判断以服务端 UTC 接收时间为准。
+
+### 启动控制服务
+
+~~~bash
+cd 10-project-practice/project-01-node-control
+
+export ADMIN_TOKEN='replace-with-a-random-secret-at-least-32-characters'
+export AGENT_TOKENS_JSON='{"edge-001":"edge-001-token-at-least-32-characters","edge-002":"edge-002-token-at-least-32-characters"}'
+export DATABASE_PATH='./data/control.db'
+export HTTP_ADDR='127.0.0.1:8080'
+
+go run ./cmd/control
+~~~
+
+### 启动多个模拟 Agent
+
+在另外的终端窗口分别运行；每个进程使用自己的 node_id 和节点级 token。
+
+~~~bash
+export CONTROL_URL='http://127.0.0.1:8080'
+export NODE_ID='edge-001'
+export NODE_REGION='tw-central'
+export NODE_ISP='example-isp'
+export AGENT_VERSION='0.2.0'
+export AGENT_TOKEN='edge-001-token-at-least-32-characters'
+export AGENT_HEALTH_STATUS='healthy'
+
+go run ./cmd/agent
+~~~
+
+第二个终端将 NODE_ID 和 AGENT_TOKEN 分别改为 edge-002 对应值即可。Agent 启动时生成 registration_id 并注册，立即发送第一条心跳，随后按服务端返回的周期发送心跳。网络错误会使用同一 sequence 重试；若服务端确认该 sequence 已被接受，则 Agent 前进到下一个序号。收到 stale_session 时旧 Agent 退出，避免旧进程继续发送无效会话。
+
+通过 SIGSTOP 暂停一个 Agent 可观察 Online → Suspect → Offline；SIGCONT 恢复后，若心跳恢复且 health 为 healthy，则进入 Recovering，并在连续健康窗口满足后回到 Online。AGENT_HEALTH_STATUS=unknown 可用于验证恢复窗口被中断，unhealthy 可用于验证恢复失败返回 Offline。这里是本地模拟实验，不等同于生产节点容量或多机故障演练。
+
+### P1 API
+
+~~~bash
+curl -sS -X POST 'http://127.0.0.1:8080/api/v1/nodes/edge-001/heartbeat' \
+  -H 'Authorization: Bearer <edge-001-token>' \
+  -H 'Content-Type: application/json' \
+  -d '{"agent_session_id":"<server-issued-session-id>","sequence":1,"agent_version":"0.2.0","applied_config_version":0,"health":{"status":"healthy"}}'
+~~~
+
+成功返回当前生命周期状态、服务端时间、健康状态、配置版本和心跳周期。管理员查询仍使用独立 ADMIN_TOKEN。
+
+### P1 验证命令
+
+~~~bash
+go test -count=1 ./...
+go test -race -count=1 ./...
+go build ./...
+~~~
+
+SQLite 集成测试覆盖从 v1 升级到 v2、重复/旧会话拒绝、序号单调性、Online/Suspect/Offline/Recovering 转换、unknown/unhealthy 恢复行为，以及心跳与扫描器竞争。并发测试运行在单机 SQLite 实现范围内，不声称验证了多控制服务实例的高可用。
