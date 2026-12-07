@@ -21,6 +21,76 @@
     videoHeight: 0, readyState: 0, paused: true, bufferedEnd: 0, lastError: null
   };
   window.__playerTelemetry = telemetry;
+  const p2Measurement = {
+    startedAt: null, timeToPlayingMs: null, firstFrameAt: null,
+    timeToFirstFrameMs: null, firstFrameMetadata: null,
+    frameCallbackSupported: false, frameCallbackId: null,
+    observationEndAt: null, rebufferCount: 0, rebufferMs: 0,
+    rebufferStartAt: null
+  };
+
+  function closeRebuffer(at, resumed) {
+    if (p2Measurement.rebufferStartAt === null) return;
+    const duration = Math.max(0, at - p2Measurement.rebufferStartAt);
+    p2Measurement.rebufferMs += duration;
+    if (resumed && duration > 0) p2Measurement.rebufferCount += 1;
+    p2Measurement.rebufferStartAt = null;
+  }
+
+  function resetP2Measurement() {
+    Object.assign(p2Measurement, {
+      startedAt: performance.now(), timeToPlayingMs: null,
+      firstFrameAt: null, timeToFirstFrameMs: null, firstFrameMetadata: null,
+      frameCallbackSupported: typeof video.requestVideoFrameCallback === "function",
+      frameCallbackId: null, observationEndAt: null,
+      rebufferCount: 0, rebufferMs: 0, rebufferStartAt: null
+    });
+    if (!p2Measurement.frameCallbackSupported) {
+      throw new Error("This browser does not expose requestVideoFrameCallback; P2 frame timing is unavailable.");
+    }
+  }
+
+  function scheduleFirstFrame(generation) {
+    p2Measurement.frameCallbackId = video.requestVideoFrameCallback((now, metadata) => {
+      if (generation !== playerGeneration || p2Measurement.firstFrameAt !== null) return;
+      p2Measurement.frameCallbackId = null;
+      p2Measurement.firstFrameAt = now;
+      p2Measurement.timeToFirstFrameMs = now - p2Measurement.startedAt;
+      p2Measurement.firstFrameMetadata = {
+        mediaTime: Number.isFinite(metadata.mediaTime) ? metadata.mediaTime : null,
+        presentedFrames: Number.isFinite(metadata.presentedFrames) ? metadata.presentedFrames : null,
+        expectedDisplayTime: Number.isFinite(metadata.expectedDisplayTime) ? metadata.expectedDisplayTime : null,
+        processingDuration: Number.isFinite(metadata.processingDuration) ? metadata.processingDuration : null
+      };
+      log("P2: first video frame presented at " + p2Measurement.timeToFirstFrameMs.toFixed(1) + " ms");
+    });
+  }
+
+  function p2Snapshot() {
+    const endedAt = p2Measurement.observationEndAt === null ? performance.now() : p2Measurement.observationEndAt;
+    const pendingRebufferMs = p2Measurement.rebufferStartAt === null
+      ? 0 : Math.max(0, endedAt - p2Measurement.rebufferStartAt);
+    const totalRebufferMs = p2Measurement.rebufferMs + pendingRebufferMs;
+    const observationWindowMs = p2Measurement.firstFrameAt === null
+      ? 0 : Math.max(0, endedAt - p2Measurement.firstFrameAt);
+    return {
+      time_to_playing_ms: p2Measurement.timeToPlayingMs,
+      time_to_first_frame_ms: p2Measurement.timeToFirstFrameMs,
+      first_frame_metadata: p2Measurement.firstFrameMetadata,
+      frame_callback_supported: p2Measurement.frameCallbackSupported,
+      rebuffer_count: p2Measurement.rebufferCount,
+      rebuffer_ms: totalRebufferMs,
+      observation_window_ms: observationWindowMs,
+      rebuffer_ratio_pct: observationWindowMs > 0 ? totalRebufferMs / observationWindowMs * 100 : 0,
+      video_width: video.videoWidth,
+      video_height: video.videoHeight,
+      ready_state: video.readyState,
+      current_time: Number.isFinite(video.currentTime) ? video.currentTime : 0,
+      paused: video.paused
+    };
+  }
+
+  window.__p2Metrics = { snapshot: p2Snapshot };
 
   function log(message) {
     const item = document.createElement("li");
@@ -80,11 +150,18 @@
   }
 
   video.addEventListener("playing", () => {
+    if (p2Measurement.startedAt !== null && p2Measurement.timeToPlayingMs === null) {
+      p2Measurement.timeToPlayingMs = performance.now() - p2Measurement.startedAt;
+    }
+    if (p2Measurement.firstFrameAt !== null) closeRebuffer(performance.now(), true);
     setState("playing", "Playing");
     log("VIDEO: playing");
   });
   video.addEventListener("waiting", () => {
     if (telemetry.state !== "idle" && telemetry.state !== "error") {
+      if (p2Measurement.firstFrameAt !== null && p2Measurement.rebufferStartAt === null) {
+        p2Measurement.rebufferStartAt = performance.now();
+      }
       setState("buffering", "Buffering");
       log("VIDEO: waiting");
     }
@@ -99,6 +176,15 @@
   });
 
   async function stopPlayback() {
+    const stoppedAt = performance.now();
+    closeRebuffer(stoppedAt, false);
+    if (p2Measurement.firstFrameAt !== null && p2Measurement.observationEndAt === null) {
+      p2Measurement.observationEndAt = stoppedAt;
+    }
+    if (p2Measurement.frameCallbackId !== null && typeof video.cancelVideoFrameCallback === "function") {
+      video.cancelVideoFrameCallback(p2Measurement.frameCallbackId);
+      p2Measurement.frameCallbackId = null;
+    }
     playerGeneration += 1;
     if (telemetryTimer !== null) {
       clearInterval(telemetryTimer);
@@ -196,6 +282,8 @@
   async function startPlayback() {
     await stopPlayback();
     const generation = playerGeneration;
+    resetP2Measurement();
+    scheduleFirstFrame(generation);
     const protocol = protocolSelect.value;
     const urls = buildUrls();
     const url = urls[protocol];
