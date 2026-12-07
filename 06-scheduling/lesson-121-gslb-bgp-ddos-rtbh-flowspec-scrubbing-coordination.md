@@ -141,6 +141,8 @@ BLACKHOLE = 0xFFFF029A = 65535:666
 
 RFC 7999 是 Informational RFC，不是强制所有运营商接受该社区的 Internet Standard。供应商 Community Catalog 和合同约定仍然决定真实互通行为。
 
+**不要把 BLACKHOLE Community 当成 FlowSpec Action 使用。** RFC 7999 明确说明 BLACKHOLE Community 不用于通过 FlowSpec NLRI 分发流量规格。普通前缀黑洞和 FlowSpec NLRI 是不同的 BGP 地址族/动作模型，必须分别编译和验证。
+
 ### 3.4 前缀长度：互联网过滤边界与精确黑洞之间的取舍
 
 RFC 7999 说明，黑洞前缀通常尽可能具体，典型是 IPv4 /32、IPv6 /128，以减少对相邻地址的影响。但很多运营商在公共互联网侧通常不会接受比 IPv4 /24、IPv6 /48 更具体的普通路由。
@@ -759,6 +761,12 @@ type FlowMatch struct {
     TCPFlags    []string
 }
 
+type SourceEvidence struct {
+    DetectorID string
+    Confidence float64
+    ObservedAt time.Time
+}
+
 type Intent struct {
     IncidentID string
     ServiceID  string
@@ -772,16 +780,25 @@ type Intent struct {
     // 目标 Route Target 必须由受控清洗 VRF Catalog 解析。
     RedirectTarget string
 
+    // Source RTBH 必须带有新鲜且达到置信门槛的源地址证据。
+    SourceEvidence *SourceEvidence
+
     ProviderID string
     PeerID     string
     ValidUntil time.Time
 }
 
 type Asset struct {
-    Prefixes         []netip.Prefix
+    TargetPrefixes   []netip.Prefix
     AllowedPeers     map[string]bool
     AllowedProviders map[string]bool
     MaxLifetime      time.Duration
+
+    // 最小允许前缀长度是部署策略，不是 RFC 固定值。
+    SourceRTBHMinBitsV4 int
+    SourceRTBHMinBitsV6 int
+    MinSourceConfidence float64
+    MaxSourceEvidenceAge time.Duration
 }
 
 type Decision struct {
@@ -790,7 +807,7 @@ type Decision struct {
 }
 ~~~
 
-### 12.2 授权与边界校验
+### 12.2 按动作类型执行不同授权检查
 
 ~~~go
 func prefixCoveredByAssets(p netip.Prefix, assets []netip.Prefix) bool {
@@ -815,6 +832,22 @@ func prefixCoveredByAssets(p netip.Prefix, assets []netip.Prefix) bool {
     return false
 }
 
+func sourcePrefixWithinPolicy(p netip.Prefix, asset Asset) bool {
+    if !p.IsValid() {
+        return false
+    }
+
+    p = p.Masked()
+    minBits := asset.SourceRTBHMinBitsV6
+    if p.Addr().Is4() {
+        minBits = asset.SourceRTBHMinBitsV4
+    }
+    if minBits <= 0 || p.Bits() < minBits {
+        return false
+    }
+    return true
+}
+
 func ValidateIntent(now time.Time, in Intent, asset Asset) Decision {
     if in.IncidentID == "" || in.ServiceID == "" {
         return Decision{Reason: "incident and service identity are required"}
@@ -824,15 +857,6 @@ func ValidateIntent(now time.Time, in Intent, asset Asset) Decision {
     }
     if asset.MaxLifetime <= 0 || in.ValidUntil.Sub(now) > asset.MaxLifetime {
         return Decision{Reason: "mitigation lifetime exceeds policy"}
-    }
-
-    if !in.Match.Destination.IsValid() {
-        return Decision{Reason: "destination prefix is required"}
-    }
-
-    dst := in.Match.Destination.Masked()
-    if !prefixCoveredByAssets(dst, asset.Prefixes) {
-        return Decision{Reason: "destination prefix is outside authorized assets"}
     }
 
     if in.PeerID != "" && !asset.AllowedPeers[in.PeerID] {
@@ -851,24 +875,62 @@ func ValidateIntent(now time.Time, in Intent, asset Asset) Decision {
 
     switch in.Kind {
     case KindDestinationRTBH:
+        if !in.Match.Destination.IsValid() ||
+            !prefixCoveredByAssets(in.Match.Destination, asset.TargetPrefixes) {
+            return Decision{Reason: "destination prefix is outside authorized target assets"}
+        }
         if in.Action != ActionDrop {
             return Decision{Reason: "destination RTBH only permits discard action"}
         }
+
     case KindSourceRTBH:
-        if in.Action != ActionDrop || in.Match.Source == nil {
-            return Decision{Reason: "source RTBH requires a source prefix and discard action"}
+        if in.Match.Source == nil || !in.Match.Source.IsValid() {
+            return Decision{Reason: "source RTBH requires a source prefix"}
         }
+        if !sourcePrefixWithinPolicy(*in.Match.Source, asset) {
+            return Decision{Reason: "source prefix is broader than the configured source-block policy"}
+        }
+        if in.SourceEvidence == nil || in.SourceEvidence.DetectorID == "" {
+            return Decision{Reason: "source RTBH requires attributable detector evidence"}
+        }
+        if in.SourceEvidence.Confidence < asset.MinSourceConfidence ||
+            in.SourceEvidence.Confidence > 1 {
+            return Decision{Reason: "source evidence confidence is outside policy"}
+        }
+        if asset.MaxSourceEvidenceAge <= 0 ||
+            now.Sub(in.SourceEvidence.ObservedAt) < 0 ||
+            now.Sub(in.SourceEvidence.ObservedAt) > asset.MaxSourceEvidenceAge {
+            return Decision{Reason: "source evidence is stale or has an invalid timestamp"}
+        }
+        if in.Action != ActionDrop {
+            return Decision{Reason: "source RTBH only permits discard action"}
+        }
+
     case KindFlowSpec:
+        // RFC 8955 默认要求 FlowSpec NLRI 包含 Destination Prefix。
+        if !in.Match.Destination.IsValid() ||
+            !prefixCoveredByAssets(in.Match.Destination, asset.TargetPrefixes) {
+            return Decision{Reason: "FlowSpec destination is outside authorized target assets"}
+        }
         if in.Action != ActionDrop &&
             in.Action != ActionRateBytes &&
             in.Action != ActionRatePacket &&
             in.Action != ActionRedirect {
             return Decision{Reason: "FlowSpec action is not allowlisted"}
         }
+        if in.Action == ActionRedirect && in.RedirectTarget == "" {
+            return Decision{Reason: "redirect requires an approved Route Target"}
+        }
+
     case KindScrubbing:
+        if !in.Match.Destination.IsValid() ||
+            !prefixCoveredByAssets(in.Match.Destination, asset.TargetPrefixes) {
+            return Decision{Reason: "scrubbing destination is outside authorized target assets"}
+        }
         if in.Action != ActionRedirect || in.RedirectTarget == "" {
             return Decision{Reason: "scrubbing requires an approved redirect target"}
         }
+
     default:
         return Decision{Reason: "unknown mitigation kind"}
     }
@@ -882,7 +944,13 @@ func ValidateIntent(now time.Time, in Intent, asset Asset) Decision {
 }
 ~~~
 
-示例的 prefixCoveredByAssets 只校验目标前缀是否被资产前缀覆盖。真实实现仍需校验：
+这里刻意将目标地址和攻击源地址分成两种授权逻辑：
+- Destination RTBH、FlowSpec 和 Scrubbing 的目标前缀必须属于受保护的服务/客户前缀资产。
+- Source RTBH 的源前缀通常是攻击源地址，不要求它属于本 CDN 自有前缀；但必须有可追溯检测证据、足够置信度、足够新鲜的观测，以及严格配置的最大封锁范围。
+- Source RTBH 对外部 Peer 的接受仍需验证该 Peer 是否有权声明该源前缀，并按 RFC 5635 将源黑洞路由限制在本地 AS。
+- 上述最小前缀长度、置信门槛和证据时效都属于本地策略配置，不是 RFC 规定的通用常量。
+
+真实实现仍需校验：
 - 前缀长度是否符合本地与 Provider 的接受范围。
 - IPv4/IPv6 地址族与具体设备 AFI/SAFI。
 - FlowSpec 源前缀、协议、端口和 TCP Flags 是否在允许组件范围内。
