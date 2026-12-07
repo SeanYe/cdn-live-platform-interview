@@ -1,0 +1,53 @@
+name: Project 02 Live Streaming
+
+on:
+  push:
+    paths:
+      - "10-project-practice/project-02-live-streaming/**"
+      - ".github/workflows/project-02-live-streaming.yml"
+  pull_request:
+    paths:
+      - "10-project-practice/project-02-live-streaming/**"
+      - ".github/workflows/project-02-live-streaming.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  streaming-e2e:
+    name: SRS RTMP to HTTP-FLV and HLS
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Verify tools and FFmpeg capabilities
+        run: |
+          docker compose version
+          ffmpeg -version
+          ffmpeg -hide_banner -encoders | grep -q libx264
+          ffmpeg -hide_banner -devices | grep -q lavfi
+          ffprobe -version
+          python3 --version
+      - name: Validate shell script syntax
+        working-directory: 10-project-practice/project-02-live-streaming
+        run: |
+          bash -n scripts/publish-test-stream.sh
+          bash -n scripts/e2e.sh
+      - name: Run real SRS and FFmpeg end-to-end experiment
+        working-directory: 10-project-practice/project-02-live-streaming
+        env:
+          ARTIFACT_DIR: artifacts
+          STREAM_READY_TIMEOUT_SECONDS: "60"
+        run: bash scripts/e2e.sh
+      - name: Upload streaming experiment logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-02-live-streaming-p0
+          path: 10-project-practice/project-02-live-streaming/artifacts/
+          if-no-files-found: warn
+          retention-days: 14
