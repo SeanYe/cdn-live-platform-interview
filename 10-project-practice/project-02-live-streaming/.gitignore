@@ -1,3 +1,4 @@
 artifacts/
 data/hls/*
 !data/hls/.gitkeep
+web/__pycache__/

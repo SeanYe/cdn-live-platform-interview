@@ -128,7 +128,41 @@ bash scripts/e2e.sh
 
 CI 使用相同脚本实际启动 SRS 容器并推送流；YAML 语法检查本身不算端到端验收。
 
-## 9. 参数与测量边界
+## 9. P1 浏览器双协议播放验证
+
+播放器地址：\`http://127.0.0.1:8080/player/\`。它由 SRS 同源 HTTP server 提供，媒体请求仍直接访问同一 SRS 实例。
+
+- HTTP-FLV：使用 flv.js 1.6.2，通过 Media Source Extensions (MSE) 将 FLV demux 后的媒体片段交给浏览器解码。
+- HLS：Safari 等原生 HLS 浏览器使用 HTMLVideoElement 原生播放；其他支持 MSE 的浏览器使用 hls.js 1.7.4。Chromium CI 走 hls.js 路径。
+- 两种库使用固定版本的 jsDelivr URL；打开播放器时浏览器需要访问 CDN。版本与许可信息记录在 \`web/THIRD_PARTY_NOTICES.md\`。
+
+准备浏览器测试环境：
+
+\`\`\`bash
+python3 -m pip install -r requirements-browser.txt
+python3 -m playwright install chromium
+\`\`\`
+
+启动 SRS 后运行 FFmpeg 推流，再打开播放器页面。也可以一次运行完整的真实浏览器 E2E：
+
+\`\`\`bash
+bash scripts/browser-e2e.sh
+\`\`\`
+
+自动化测试启动 SRS 容器与 FFmpeg 合成流，在 Chromium 中分别播放 HTTP-FLV 和 HLS，并检查：
+1. HTMLVideoElement 进入 playing 状态且未暂停。
+2. 浏览器已经解码出非零 videoWidth / videoHeight。
+3. currentTime 在观测窗口内持续增长。
+4. Stop 后 video paused 且播放器状态复位，随后切换另一个协议继续播放。
+
+CI Artifact 保存截图、Playwright trace、页面错误、协议 smoke test、SRS/FFmpeg 日志和 HLS 快照。
+
+**兼容性边界：**HTTP-FLV 依赖 MSE 与浏览器支持的 H.264/AAC codec；不支持 MSE 或 codec 的浏览器会显示明确错误。HLS 使用原生 HLS 或 hls.js fallback。当前 CI 只证明 Chromium 的实际解码与播放，不等同于所有浏览器版本的兼容性认证。
+
+**测量边界：**video.currentTime 是播放器媒体时间线，不是采集端到屏幕的玻璃到玻璃时延。P1 不报告端到端延迟、首屏指标、卡顿率或弱网恢复性能，这些留给 P2/P3 在定义测量协议后完成。
+
+## 10. 参数与测量边界
+
 
 - FFmpeg：1280×720@25fps，H.264 目标码率约 1.2Mbps，AAC 96kbps，GOP 50 帧。
 - SRS：HLS `hls_fragment=2`、`hls_window=12`、等待关键帧切片。
@@ -136,7 +170,7 @@ CI 使用相同脚本实际启动 SRS 容器并推送流；YAML 语法检查本�
 - 当前 smoke test 只验证发布/封装/HTTP 输出和媒体轨道，不测首屏时延、真实播放时延、卡顿率或容量。
 - HTTP-FLV 是持续 HTTP 流；HLS 是 playlist 引用的分片文件序列。二者的缓存与播放器缓冲行为不同，后续对比必须统一媒体源和测量起止点。
 
-## 10. 故障排查
+## 11. 故障排查
 
 | 现象 | 检查方向 |
 |---|---|
@@ -161,10 +195,10 @@ docker compose down --remove-orphans
 rm -rf data/hls/*
 ```
 
-## 11. 阶段路线
+## 12. 阶段路线
 
 - **P0：**SRS + FFmpeg RTMP 发布、HTTP-FLV/HLS 输出与真实 CI smoke test。
-- **P1：**浏览器播放器；HTTP-FLV 使用 MSE 播放器，HLS 使用原生 HLS 或 hls.js，并记录首帧和断流恢复。
+- **P1：**浏览器双协议播放验证：HTTP-FLV（flv.js/MSE）与 HLS（原生 HLS/hls.js）；真实 Chromium CI 检查解码尺寸、播放时钟增长和协议切换/清理。
 - **P2：**定义并测量首屏时间、端到端延迟、卡顿和恢复时间。
 - **P3：**引入网络限速、时延和丢包，做可复现的弱网对比实验。
 
