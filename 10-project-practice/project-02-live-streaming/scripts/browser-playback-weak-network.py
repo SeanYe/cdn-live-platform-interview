@@ -160,7 +160,7 @@ def wait_startup_outcome(page) -> dict[str, object]:
       );
       return {
         state: status ? status.dataset.state : "unknown",
-        error: error ? error.textContent.trim() : "",
+        error: error && !error.hidden ? error.textContent.trim() : "",
         media_error_code: video && video.error ? video.error.code : null,
         paused: video ? video.paused : true,
         first_frame_ready: firstFrameReady,
