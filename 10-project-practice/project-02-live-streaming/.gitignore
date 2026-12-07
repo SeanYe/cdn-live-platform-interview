@@ -1,0 +1,3 @@
+artifacts/
+data/hls/*
+!data/hls/.gitkeep
