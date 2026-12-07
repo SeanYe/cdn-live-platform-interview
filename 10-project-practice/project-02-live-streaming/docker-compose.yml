@@ -1,0 +1,14 @@
+name: project-02-live-streaming
+
+services:
+  srs:
+    image: ossrs/srs:v6.0-r3
+    container_name: project-02-srs
+    command: ["./objs/srs", "-c", "conf/srs.conf"]
+    ports:
+      - "${SRS_RTMP_PORT:-1935}:1935"
+      - "${SRS_HTTP_PORT:-8080}:8080"
+    volumes:
+      - ./srs/srs.conf:/usr/local/srs/conf/srs.conf:ro
+      - ./data/hls:/usr/local/srs/objs/nginx/html
+    restart: unless-stopped
