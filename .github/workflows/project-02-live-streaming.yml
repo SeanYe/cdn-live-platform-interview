@@ -42,7 +42,7 @@ jobs:
         env:
           ARTIFACT_DIR: artifacts
           STREAM_READY_TIMEOUT_SECONDS: "60"
-        run: ./scripts/e2e.sh
+        run: bash scripts/e2e.sh
       - name: Upload streaming experiment logs
         if: always()
         uses: actions/upload-artifact@v4

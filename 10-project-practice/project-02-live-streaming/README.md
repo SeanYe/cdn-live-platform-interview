@@ -121,7 +121,7 @@ HLS segment 需要等待分片边界和关键帧；脚本通过轮询等待 read
 Linux 环境执行：
 
 ```bash
-./scripts/e2e.sh
+bash scripts/e2e.sh
 ```
 
 脚本会启动 SRS、启动合成流发布器、验证 HTTP-FLV/HLS，并在退出时停止发布器与容器。验证输出和 SRS/FFmpeg 日志保存至 `artifacts/`。可通过 `ARTIFACT_DIR` 指定输出目录。
