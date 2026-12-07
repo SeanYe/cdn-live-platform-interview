@@ -952,7 +952,7 @@ func Compile(profile CapabilityProfile, req Request) (Plan, error) {
 		}
 	}
 
-	if req.ExternalEBGP && profile.OVSForIBGP && !profile.StripOVSOnEBGP {
+	if req.ExternalEBGP && !profile.StripOVSOnEBGP {
 		return Plan{}, ErrExternalOVS
 	}
 
@@ -1170,6 +1170,20 @@ func TestUnknownStageRejected(t *testing.T) {
 func TestExternalEBGPRequiresOVSStripCapability(t *testing.T) {
 	profile := baseProfile()
 	profile.OVSForIBGP = true
+	profile.StripOVSOnEBGP = false
+
+	req := baseRequest()
+	req.ExternalEBGP = true
+
+	_, err := Compile(profile, req)
+	if !errors.Is(err, ErrExternalOVS) {
+		t.Fatalf("expected ErrExternalOVS, got %v", err)
+	}
+}
+
+func TestExternalEBGPRequiresStripEvenWithoutInternalOVS(t *testing.T) {
+	profile := baseProfile()
+	profile.OVSForIBGP = false
 	profile.StripOVSOnEBGP = false
 
 	req := baseRequest()
