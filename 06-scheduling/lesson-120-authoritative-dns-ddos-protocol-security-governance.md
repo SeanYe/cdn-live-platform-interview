@@ -133,8 +133,9 @@ ISC 对 BIND RRL 的说明强调该机制主要用于权威服务器；在递归
 - 上游和接入网络实施源地址验证（Ingress/Egress Filtering）。
 - 数据中心边界过滤不属于租户或链路的源前缀。
 - 对不应从互联网到达的管理、控制和同步网络设置 ACL。
-- 对清洗服务和运营商明确源地址验证、流量采样和事件协作责任。
+ - 对清洗服务和运营商明确源地址验证、流量采样和事件协作责任。
 - 对来自异常来源的流量留存五元组、地址族、接口和时间窗口证据。
+- 多宿主/CDN 网络存在非对称路由，严格 uRPF 可能误丢合法流量；应由运营商结合实际路由可见性选择 ACL、Feasible-Path 或 Enhanced Feasible-Path 等 SAV 方法，不能把 Strict uRPF 当作所有链路的通用配置。
 
 权威 DNS 自身无法完全解决互联网上其他网络是否允许源地址伪造。BCP 38/84 一类网络源地址验证实践应在接入和上游网络实施。
 
@@ -865,7 +866,8 @@ RFC 9276 建议若必须使用 NSEC3，Iterations 应为 0。额外迭代会增�
 - [RFC 8900 — IP Fragmentation Considered Fragile](https://www.rfc-editor.org/rfc/rfc8900.html)：IP 分片的可靠性与安全问题。
 - [RFC 5452 — Measures for Making DNS More Resilient against Forged Answers](https://www.rfc-editor.org/rfc/rfc5452.html)：递归解析器应答伪造防护背景。
 - [RFC 2827 — Network Ingress Filtering](https://www.rfc-editor.org/rfc/rfc2827.html)：源地址验证与反欺骗网络过滤。
-- [RFC 3704 — Ingress Filtering for Multihomed Networks](https://www.rfc-editor.org/rfc/rfc3704.html)：多宿主网络入口过滤方法。
+- [RFC 3704 — Ingress Filtering for Multihomed Networks](https://www.rfc-editor.org/rfc/rfc3704.html)：多宿主网络入口过滤方法，已由 RFC 8704 更新。
+- [RFC 8704 — Enhanced Feasible-Path uRPF](https://www.rfc-editor.org/rfc/rfc8704.html)：改进多宿主场景下源地址验证的可行路径 uRPF 方法。
 
 ### 实现与运维资料
 
