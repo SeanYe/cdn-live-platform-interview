@@ -37,9 +37,9 @@
     p2Measurement.rebufferStartAt = null;
   }
 
-  function resetP2Measurement() {
+  function resetP2Measurement(playRequestedAt) {
     Object.assign(p2Measurement, {
-      startedAt: performance.now(), timeToPlayingMs: null,
+      startedAt: Number.isFinite(playRequestedAt) ? playRequestedAt : performance.now(), timeToPlayingMs: null,
       firstFrameAt: null, timeToFirstFrameMs: null, firstFrameMetadata: null,
       frameCallbackSupported: typeof video.requestVideoFrameCallback === "function",
       frameCallbackId: null, observationEndAt: null,
@@ -280,9 +280,10 @@
   }
 
   async function startPlayback() {
+    const playRequestedAt = performance.now();
     await stopPlayback();
     const generation = playerGeneration;
-    resetP2Measurement();
+    resetP2Measurement(playRequestedAt);
     scheduleFirstFrame(generation);
     const protocol = protocolSelect.value;
     const urls = buildUrls();
