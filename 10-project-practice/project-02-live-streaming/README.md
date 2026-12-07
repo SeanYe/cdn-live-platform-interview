@@ -209,3 +209,23 @@ rm -rf data/hls/*
 - [SRS HTTP-FLV](https://ossrs.io/lts/en-us/docs/v6/doc/flv)
 - [SRS HLS](https://ossrs.io/lts/en-us/docs/v6/doc/hls)
 - [SRS Docker Getting Started](https://ossrs.io/lts/en-us/docs/v6/doc/getting-started)
+
+
+## 14. P2 首帧与重缓冲测量
+
+运行 5 组 HTTP-FLV / HLS 配对样本，每次播放在首帧出现后观测 10 秒：
+
+~~~bash
+P2_SAMPLE_COUNT=5 P2_OBSERVATION_WINDOW_MS=10000 bash scripts/p2-measurement-e2e.sh
+~~~
+
+指标定义：
+- time_to_playing_ms：点击 Play 到首个 playing 事件的单调时钟耗时。
+- time_to_first_frame_ms：点击 Play 到首个 requestVideoFrameCallback 回调的耗时，表示浏览器向渲染管线提交了首个视频帧。
+- rebuffer_count：首帧之后出现 waiting、并随后恢复到 playing 的次数。
+- rebuffer_ms：观测窗口内累计等待时间；若 Stop 时仍在 waiting，该段耗时计入总时间，但不计入“已恢复”次数。
+- rebuffer_ratio_pct：rebuffer_ms / observation_window_ms × 100%。
+
+测试按协议交替顺序进行，每种协议至少 5 个样本；CI 输出原始 JSON、p50/p95、均值、Markdown 报告、截图和 Playwright trace。
+
+**解释限制：**该实验只描述指定 Linux/Chromium runner、固定 SRS/FFmpeg 配置和固定观测窗口下的浏览器体验。first-frame 是点击到浏览器首帧回调，不是玻璃到玻璃时延；expectedDisplayTime 是浏览器合成器时间元数据，不是采集时间戳。不得用这些值声称 source-to-display latency 或通用协议排名。
