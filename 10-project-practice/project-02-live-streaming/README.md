@@ -1,6 +1,6 @@
 # Project 02：直播推拉流实验
 
-> 当前阶段：P0 基础链路。目标是可重复启动 FFmpeg → SRS → HTTP-FLV/HLS 的单机实验，不代表生产直播平台。
+> 当前阶段：P0–P2 已实现；P3 正在补充可复现的弱网与断网恢复实验。各阶段通过独立堆叠 PR 评审，不代表生产直播平台。
 
 ## 1. 目标与边界
 
@@ -229,3 +229,48 @@ P2_SAMPLE_COUNT=5 P2_OBSERVATION_WINDOW_MS=10000 bash scripts/p2-measurement-e2e
 测试按协议交替顺序进行，每种协议至少 5 个样本；CI 输出原始 JSON、p50/p95、均值、Markdown 报告、截图和 Playwright trace。
 
 **解释限制：**该实验只描述指定 Linux/Chromium runner、固定 SRS/FFmpeg 配置和固定观测窗口下的浏览器体验。first-frame 是点击到浏览器首帧回调，不是玻璃到玻璃时延；expectedDisplayTime 是浏览器合成器时间元数据，不是采集时间戳。不得用这些值声称 source-to-display latency 或通用协议排名。
+
+
+## 15. P3 弱网与断网恢复实验
+
+在 P2 的真实 Chromium 播放测量基础上，加入 Linux tc netem 网络整形，分别观测 HTTP-FLV 与 HLS 在受限网络中的首帧、重缓冲和恢复表现。
+
+### 流量隔离与实验档位
+
+- 整形接口：Linux loopback（lo）。
+- 匹配条件：TCP 且源端口或目标端口为播放器 HTTP 端口 8080，因此请求和响应方向均进入 netem。
+- RTMP 推流端口 1935、Docker 管理流量及其他 loopback 端口不匹配该过滤器。
+- 应用整形前必须确认 loopback 使用默认 noqueue root qdisc；若发现已有自定义 root qdisc，脚本会拒绝覆盖。
+- 每个样本前重新创建 qdisc，样本后删除；异常退出时 Python finally 与 Bash trap 都会尝试清理。
+
+| 档位 | 单向时延 | 抖动 | 丢包 | 带宽上限 |
+|---|---:|---:|---:|---:|
+| baseline | 0 ms | 0 ms | 0% | 不限制 |
+| constrained | 80 ms | 20 ms | 0.5% | 2500 kbit/s |
+| poor_mobile | 150 ms | 35 ms | 1.0% | 1600 kbit/s |
+| temporary_outage | 0 ms | 0 ms | 100% | 不限制；持续 8 秒后移除 |
+
+上述值是实验控制参数，不代表某个运营商或真实无线信道的固定特征。
+
+### 运行
+
+~~~bash
+python3 -m pip install -r requirements-browser.txt
+python3 -m playwright install chromium
+bash scripts/p3-weak-network-e2e.sh
+~~~
+
+完整脚本会启动 SRS 与 FFmpeg 合成推流，先运行 P0 协议 smoke test，再通过 Chromium 对两种协议、三个网络档位分别执行 3 个样本。最后对每种协议执行一次 8 秒完全丢包，并在移除整形后验证浏览器缓冲区是否继续增长。
+
+运行环境需要 Linux、iproute2（提供 tc）以及可无密码执行 sudo -n tc 的权限。GitHub Actions 使用 Ubuntu runner 并显式安装 iproute2。若权限、qdisc 或过滤器不可用，测试会失败，不会静默退化成普通网络播放。
+
+### 指标与产物
+
+- 延续 P2 的 time_to_first_frame_ms、time_to_playing_ms、rebuffer_count、rebuffer_ms 与 rebuffer_ratio_pct。
+- 每个样本附带 netem qdisc 统计：匹配包数、发送字节数、丢弃包数，以及 qdisc/filter 原始输出。受限档位要求匹配包数大于零，断网恢复场景要求实际观察到丢包。
+- 恢复检查以移除整形时的 video.buffered.end() 为基线，要求缓冲区末端在恢复超时内至少再增长 1 秒；同时保存断网前、断网期间、恢复时和恢复窗口结束时的播放状态。
+- Artifact 包含 p3-weak-network.json、Markdown 汇总、每档截图、Playwright trace、qdisc/filter 统计、SRS/FFmpeg 日志和协议 smoke test 输出。
+
+### 解释边界
+
+实验只对本地 loopback 上的播放器 HTTP TCP 流量整形，属于可控的单机 TCP 传输扰动，不模拟无线电信道、真实公网路由或运营商队列。首帧与重缓冲仍使用浏览器媒体事件，不是玻璃到玻璃延迟。p95 在每档样本数较小时仅作描述性统计；不同 runner、浏览器、SRS 配置和媒体源可能产生不同结果。不得据此宣称 HTTP-FLV 或 HLS 在所有网络环境下具有普遍优势。
