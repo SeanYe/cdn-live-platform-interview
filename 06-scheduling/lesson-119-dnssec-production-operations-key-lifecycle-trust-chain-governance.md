@@ -459,7 +459,7 @@ RFC 5011 描述了通过当前已信任的 DNSKEY 观察和确认新 DNSKEY，�
 
 RFC 5011 关键参数包括：
 - Add Hold-Down Time：30 天，或首次包含新 Key 的 Trust Point DNSKEY RRset 原始 TTL 到期时间，两者取较大值。
-- 在 Hold-Down 过程中，Resolver 必须看到符合要求的、经当前信任链验证的新 Key。
+- 在 Add Hold-Down 过程中，Resolver 必须至少两次看到包含新 Key、且由当前信任锚验证成功的 DNSKEY RRset；新 Key 还必须持续满足 Hold-Down 观察条件，不能只凭一次查询或单次抓包认定已受信任。
 - REVOKE 标志用于通知支持该机制的 Resolver 撤销既有 Trust Anchor。
 - Remove Hold-Down Time：30 天。
 
