@@ -215,7 +215,7 @@ Packets using blocked source are discarded
 - 非对称路由会影响 uRPF 判定，错误部署可能误丢合法流量。
 - 基于源地址的黑洞路由不能误用 Destination RTBH 的社区和策略。
 - RFC 5635 建议 Source RTBH 路由严格限制在本 AS，不得传播到本地 AS 以外，并使用 NO_EXPORT 等限制。
-- 接收来自邻居的 Source RTBH 时，应确认该邻居有权声明该来源前缀；不能因为对方加了一个社区就接受任意公网源地址。
+- 默认只允许本 AS 内部的攻击管理系统安装 Source RTBH。RFC 5635 建议不接受来自 Peer/Customer 的 Source RTBH 宣告；若网络存在明确的合作方例外，应独立授权、严格过滤并限制在本地 AS，不能将其视为通用社区互通。
 
 ### 4.3 适用条件
 
@@ -257,7 +257,7 @@ FlowSpec 是控制面规则传播机制，不是通用的深包检测、WAF 或 
 | IPv4 VPN FlowSpec | 1 | 134 |
 | IPv6 VPN FlowSpec | 2 | 134 |
 
-IPv6 FlowSpec 由 RFC 8956 扩展 RFC 8955。IPv4 FlowSpec 与 IPv6 FlowSpec 的 NLRI 组件有差异，不能将 IPv4 编码器生成的字节流直接当作 IPv6 使用。
+IPv6 FlowSpec 由 RFC 8956 扩展 RFC 8955，使用 AFI=2 并通过 Multiprotocol Capability 协商 SAFI=133（IPv6 Unicast FlowSpec）或 134（IPv6 VPN FlowSpec）。IPv4 FlowSpec 与 IPv6 FlowSpec 的 NLRI 组件有差异，不能将 IPv4 编码器生成的字节流直接当作 IPv6 使用。
 
 ### 5.3 匹配组件
 
@@ -287,7 +287,7 @@ RFC 8955 标准化了一组常见 Traffic Filtering Actions：
 | traffic-rate-bytes | 按 bytes/s 限制匹配流量 | 速率为 0 表示丢弃该 Flow |
 | traffic-rate-packets | 按 packets/s 限制匹配流量 | 速率为 0 表示丢弃该 Flow |
 | traffic-action | Sample 与 Terminal 等行为标志 | Terminal 会影响后续匹配规则执行 |
-| rt-redirect | 将流量重定向到导入指定 Route Target 的 VRF | 不等于任意 IP 下一跳重定向 |
+| rt-redirect | 将流量重定向到导入指定 Route Target 的 VRF | 不等于任意 IP 下一跳重定向；IPv6 还有 RFC 8956 定义的 IPv6 地址族专用 Redirect 编码 |
 | traffic-marking | 改写转发流量的 DSCP | 需要有明确的网络 QoS 语义 |
 
 重要细节：
@@ -893,7 +893,9 @@ func ValidateIntent(now time.Time, in Intent, asset Asset) Decision {
         if in.SourceEvidence == nil || in.SourceEvidence.DetectorID == "" {
             return Decision{Reason: "source RTBH requires attributable detector evidence"}
         }
-        if in.SourceEvidence.Confidence < asset.MinSourceConfidence ||
+        if math.IsNaN(in.SourceEvidence.Confidence) ||
+            math.IsInf(in.SourceEvidence.Confidence, 0) ||
+            in.SourceEvidence.Confidence < asset.MinSourceConfidence ||
             in.SourceEvidence.Confidence > 1 {
             return Decision{Reason: "source evidence confidence is outside policy"}
         }
@@ -947,7 +949,7 @@ func ValidateIntent(now time.Time, in Intent, asset Asset) Decision {
 这里刻意将目标地址和攻击源地址分成两种授权逻辑：
 - Destination RTBH、FlowSpec 和 Scrubbing 的目标前缀必须属于受保护的服务/客户前缀资产。
 - Source RTBH 的源前缀通常是攻击源地址，不要求它属于本 CDN 自有前缀；但必须有可追溯检测证据、足够置信度、足够新鲜的观测，以及严格配置的最大封锁范围。
-- Source RTBH 对外部 Peer 的接受仍需验证该 Peer 是否有权声明该源前缀，并按 RFC 5635 将源黑洞路由限制在本地 AS。
+- Source RTBH 默认由本 AS 内部攻击管理系统发起；不应将外部 Peer/Customer 的 Source RTBH 路由作为常规输入，任何例外都需要单独的会话级授权和本地传播限制。
 - 上述最小前缀长度、置信门槛和证据时效都属于本地策略配置，不是 RFC 规定的通用常量。
 
 真实实现仍需校验：
