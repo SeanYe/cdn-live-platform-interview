@@ -1,6 +1,6 @@
 # Project 02：直播推拉流实验
 
-> 当前阶段：P0–P2 已实现；P3 正在补充可复现的弱网与断网恢复实验。各阶段通过独立堆叠 PR 评审，不代表生产直播平台。
+> 当前阶段：P0–P3 实验实现已完成并通过对应 CI 验证；各阶段通过独立堆叠 PR 评审，不代表生产直播平台。
 
 ## 1. 目标与边界
 
@@ -260,7 +260,7 @@ python3 -m playwright install chromium
 bash scripts/p3-weak-network-e2e.sh
 ~~~
 
-完整脚本会启动 SRS 与 FFmpeg 合成推流，先运行 P0 协议 smoke test，再通过 Chromium 对两种协议、三个网络档位分别执行 3 个样本。最后对每种协议执行一次 4 秒完全丢包，并在移除整形后验证浏览器缓冲区是否继续增长。
+完整脚本会启动 SRS 与 FFmpeg 合成推流，先运行 P0 协议 smoke test，再通过 Chromium 对两种协议、三个网络档位分别执行 3 个样本。最后对每种协议执行一次 4 秒完全丢包；移除整形后，要求缓冲区末端和 video.currentTime 均至少推进 1 秒，且视频未暂停、没有媒体错误。
 
 运行环境需要 Linux、iproute2（提供 tc）以及可无密码执行 sudo -n tc 的权限。GitHub Actions 使用 Ubuntu runner 并显式安装 iproute2。若权限、qdisc 或过滤器不可用，测试会失败，不会静默退化成普通网络播放。
 
@@ -280,3 +280,44 @@ bash scripts/p3-weak-network-e2e.sh
 
 
 **恢复判据修正：** 短时完全丢包改为 4 秒。移除整形后，必须同时观察到缓冲区末端增长至少 1 秒、媒体时间 `currentTime` 前进至少 1 秒且视频未暂停/无媒体错误；仅缓冲区增长不再计作自动播放恢复。
+
+
+### P3 实测结果（GitHub Actions / 2026-12-07）
+
+测试使用 Ubuntu runner、Chromium、SRS v6.0-r3、FFmpeg 合成的 1280×720@25fps H.264/AAC 流；播放器库为 flv.js 1.6.2 与 hls.js 1.7.4。每个「网络档位 × 协议」3 个样本，首帧后观测 10 秒。
+
+| 网络档位 | 协议 | 首帧成功 | 首帧时间 p50/p95 (ms) | playing 时间 p50/p95 (ms) | 重缓冲时长 mean/p95 (ms) | 重缓冲率 mean/p95 | qdisc 命中/丢弃包 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| baseline | HTTP-FLV | 3/3 | 29.8 / 38.0 | 29.4 / 53.6 | 271.3 / 370.4 | 2.705% / 3.687% | 0 / 0 |
+| baseline | HLS | 3/3 | 46.6 / 47.0 | 38.4 / 38.7 | 0.0 / 0.0 | 0.000% / 0.000% | 0 / 0 |
+| constrained | HTTP-FLV | 3/3 | 846.9 / 1113.4 | 1472.6 / 1763.5 | 0.0 / 0.0 | 0.000% / 0.000% | 387 / 0 |
+| constrained | HLS | 2/3 | 3571.7 / 3763.4 | 3569.4 / 3762.8 | 4103.8 / 4239.1 | 40.956% / 42.337% | 705 / 2 |
+| poor_mobile | HTTP-FLV | 3/3 | 2962.1 / 3062.4 | 2969.7 / 3064.1 | 644.5 / 1095.0 | 6.422% / 10.909% | 318 / 5 |
+| poor_mobile | HLS | 2/3 | 6150.8 / 7275.2 | 6149.9 / 7270.7 | 6944.5 / 8040.3 | 69.237% / 80.066% | 579 / 6 |
+
+说明：
+- 首帧、playing、重缓冲统计仅对成功开始播放的样本计算；“首帧成功”分母仍为该档位的 3 个完整尝试。
+- constrained 与 poor_mobile 下，HLS 各有 1 次启动失败，播放器报告 `Failed to load because no supported source was found`。原始 JSON 保留了失败样本、错误信息和 qdisc 计数；不将其排除在成功率之外。
+- qdisc 命中/丢弃包为该协议、该网络档位 3 个样本的合计。受限档位均有实际命中，丢包档位记录到丢包。
+- p95 使用 nearest-rank。n=3 时 p95 等于本组最大样本；这里属于描述性数据，不代表总体分布。
+
+#### 4 秒完全丢包后的恢复
+
+| 协议 | 实测断网时长 (ms) | qdisc 命中/丢弃包 | 缓冲区末端增长 (s) | currentTime 增长 (s) | 恢复观测耗时 (ms) | 自动恢复 |
+|---|---:|---:|---:|---:|---:|---|
+| HTTP-FLV | 4004.8 | 8 / 8 | 8.040 | 1.014 | 3718 | 是 |
+| HLS | 4003.7 | 8 / 8 | 6.000 | 1.019 | 1372 | 是 |
+
+自动恢复要求缓冲区末端和媒体时间各推进至少 1 秒、视频保持未暂停且无媒体错误。该轮两种协议均满足。此前 8 秒完全丢包试验未能满足媒体时间恢复判据，因此不能把这里的结果外推为 8 秒或更长断网也能恢复。
+
+#### CI 与原始证据
+
+- [P3 弱网实验 — PR run](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47767811065)（通过）
+- [P3 弱网实验 — PR Artifact](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47767811065/artifacts/16036857238)
+- [P3 弱网实验 — Push run](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47767802370)（通过）
+- [P2 Chromium 双协议回归](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47767811044)（通过）
+- [P0 协议 smoke test](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47767811056)（通过）
+- [Mermaid 文档校验](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47767811070)（通过）
+
+PR Artifact 保存原始 JSON、Markdown 汇总、6 张网络档位截图、2 张断网恢复截图、Playwright trace、SRS/FFmpeg 日志、HLS 快照及协议 smoke test 日志。
+
