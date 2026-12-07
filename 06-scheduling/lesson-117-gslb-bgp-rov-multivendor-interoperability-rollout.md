@@ -202,7 +202,9 @@ filter FROM_TRANSIT_ROV {
 
 ### 6.3 RPKI Reload 的重新评估特征
 
-BIRD 文档说明，ROA Table 变化可触发自动 RPKI Reload，并可配置 Minimum/Maximum Settle Time；也可以通过 BIRD Client 命令手动对 BGP Protocol 执行 inbound reload。
+BIRD 2.20.1 文档说明，ROA Table 变化可触发自动 RPKI Reload，并可配置 Minimum/Maximum Settle Time；也可以通过 BIRD Client 命令手动对 BGP Protocol 执行 inbound reload。**但对 BGP Channel，自动 RPKI Reload 需要配置 import table 或 export table。**如果目标 Channel 未满足该条件，不能仅凭 ROA Table 更新就推断已有路径会自动完成重评估。
+
+另外，BIRD Filter 的 `ROA_UNKNOWN` 是路由验证函数返回的状态；只有在完整、当前的 ROA Table 上完成检查后，控制面才能将它映射为语义上的 NotFound。Cache 未连接、验证未执行或表尚未就绪时，必须由独立的数据健康状态表达，不能把“没有算出结果”折叠成 NotFound。
 
 需要测量：
 
@@ -283,6 +285,15 @@ Junos 的 show validation session 文档区分 Up、Down、Connect 和 Ex-Full�
 
 在自动化健康模型中，至少要映射成 TransportConnected、InitialSyncInProgress、Synced、Disconnected 等内部状态，不能把所有非 Down 都归为健康。
 
+### 8.2.1 Junos 的 Unknown 与 Unverified 不是同义词
+
+Junos 的 Origin Validation State 还可能出现实现侧的 `Unverified`：
+
+- `Unknown` 可表示验证数据库中没有覆盖该路由前缀的 VRP，语义上接近 RFC 6811 的 NotFound。
+- `Unverified` 表示该路由没有实际完成 Origin Validation，例如对应 BGP Import Policy 未调用验证检查，或该邻居未启用验证。
+
+因此，控制面不能把 `Unverified` 当作 NotFound。应映射为 `NotEvaluated` 或 `PolicyNotApplied`，并检查该 Peer 的验证策略绑定和数据面就绪状态。否则一个没有执行 ROV 的邻居可能被错误统计为“当前没有 ROA 覆盖”。
+
 ### 8.3 iBGP 内状态传播的边界
 
 Junos 文档描述 Origin Validation State 扩展社区用于在 iBGP 邻居间传递状态。相关功能涉及 RFC 8097 的非传递扩展社区。
@@ -327,7 +338,7 @@ Cisco 8000 系列的 BGP 配置文档于 2026-09-11 更新，记录了 inbound i
 | Uninitialized | 从未完成首次同步 | DoNotClaimROVReady |
 | Divergent | 多个数据视角有无法解释的差异 | StopEnforcementExpansion |
 
-Unavailable、Stale、Uninitialized 和 Divergent 是控制面数据健康状态，不是 RFC 6811 新增的第四、第五种 ROV 结果。
+Unavailable、Stale、Uninitialized 和 Divergent 是控制面数据健康状态，不是 RFC 6811 新增的第四、第五种 ROV 结果。设备实现侧的 `Unverified` 也应单独映射为 `NotEvaluated/PolicyNotApplied`，不能与 NotFound 合并。
 
 ### 10.1 Invalid 的拒绝动作必须显式配置
 
@@ -1296,6 +1307,7 @@ func TestExternalEBGPRequiresOVSStripCapability(t *testing.T) {
 - [FRRouting RPKI Documentation](https://github.com/FRRouting/frr/blob/master/doc/user/rpki.rst)
 - [BIRD 2.20.1 User's Guide — RPKI](https://bird.nic.cz/doc/bird-2.20.1.html)
 - [GoBGP RPKI documentation](https://github.com/osrg/gobgp/blob/master/docs/sources/rpki.md)
+- [GoBGP RPKI client implementation](https://github.com/osrg/gobgp/blob/master/pkg/server/rpki.go)
 - [Junos OS BGP Origin Validation](https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/bgp_origin_validation.html)
 - [Junos OS show validation session](https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-validation-session.html)
 - [Cisco 8000 IOS XR — BGP RPKI-based origin validation on inbound iBGP prefixes](https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/bgp/bgp-config-cisco8000/r-wrapper-bgp-session-security-mechanisms/c-bgp-rpki-based-origin-validation-for-ibgp-updates-.html)
