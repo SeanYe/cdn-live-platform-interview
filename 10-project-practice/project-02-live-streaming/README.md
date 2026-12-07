@@ -321,3 +321,6 @@ bash scripts/p3-weak-network-e2e.sh
 
 PR Artifact 保存原始 JSON、Markdown 汇总、6 张网络档位截图、2 张断网恢复截图、Playwright trace、SRS/FFmpeg 日志、HLS 快照及协议 smoke test 日志。
 
+
+
+**运行中断样本处理：**如果受限档位在首帧后出现播放器进入 error/paused、解码尺寸清零或 10 秒观测窗口结束时不再处于 playing/buffering，样本会记录为 `runtime_interruption`，保留媒体错误、播放器状态、qdisc 统计与当时的 P2 指标；不会再将其当作测试框架异常。只有 baseline 要求完整观测窗口内持续正常播放，弱网档位中的启动失败与运行中断均作为实验现象保留。
