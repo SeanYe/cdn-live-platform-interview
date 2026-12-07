@@ -123,49 +123,57 @@ def video_state(page) -> dict[str, float | bool]:
 
 
 def wait_startup_outcome(page) -> dict[str, object]:
-    """Return a successful start, an observed media error, or a bounded timeout."""
+    """Wait for a first decoded frame or an explicit terminal player error.
+
+    A transient buffering state after a first frame is not a startup failure.
+    """
     started = time.perf_counter()
-    outcome = "startup_timeout"
     try:
         page.wait_for_function("""() => {
           const status = document.querySelector("#player-status");
           const metrics = window.__p2Metrics && window.__p2Metrics.snapshot();
           const video = document.querySelector("#video");
           const error = document.querySelector("#error-message");
-          const playing = status && status.dataset.state === "playing" &&
+          const firstFrameReady = Boolean(
             metrics && metrics.time_to_first_frame_ms !== null &&
-            video.videoWidth > 0 && video.videoHeight > 0 && !video.paused;
-          const failed = (status && status.dataset.state === "error") ||
-            (video && video.error !== null) ||
-            (error && !error.hidden && error.textContent.trim().length > 0);
-          return Boolean(playing || failed);
+            video && video.videoWidth > 0 && video.videoHeight > 0 && !video.paused
+          );
+          const explicitFailure = Boolean(
+            (status && status.dataset.state === "error") ||
+            (error && !error.hidden && error.textContent.trim().length > 0)
+          );
+          return firstFrameReady || explicitFailure;
         }""", timeout=PLAY_TIMEOUT_MS)
-        state = page.evaluate("""() => {
-          const status = document.querySelector("#player-status");
-          const video = document.querySelector("#video");
-          const error = document.querySelector("#error-message");
-          return {
-            state: status ? status.dataset.state : "unknown",
-            error: error ? error.textContent.trim() : "",
-            media_error_code: video && video.error ? video.error.code : null,
-            paused: video ? video.paused : true
-          };
-        }""")
-        outcome = "started" if state["state"] == "playing" and not state["paused"] else "playback_error"
     except PlaywrightError:
-        state = page.evaluate("""() => {
-          const status = document.querySelector("#player-status");
-          const video = document.querySelector("#video");
-          const error = document.querySelector("#error-message");
-          return {
-            state: status ? status.dataset.state : "unknown",
-            error: error ? error.textContent.trim() : "",
-            media_error_code: video && video.error ? video.error.code : null,
-            paused: video ? video.paused : true
-          };
-        }""")
-        if state["state"] == "error" or state["media_error_code"] is not None or state["error"]:
-            outcome = "playback_error"
+        # A timeout is a captured startup outcome; inspect current page state
+        # before deciding whether a first frame was actually presented.
+        pass
+
+    state = page.evaluate("""() => {
+      const status = document.querySelector("#player-status");
+      const video = document.querySelector("#video");
+      const error = document.querySelector("#error-message");
+      const metrics = window.__p2Metrics && window.__p2Metrics.snapshot();
+      const firstFrameReady = Boolean(
+        metrics && metrics.time_to_first_frame_ms !== null &&
+        video && video.videoWidth > 0 && video.videoHeight > 0 && !video.paused
+      );
+      return {
+        state: status ? status.dataset.state : "unknown",
+        error: error ? error.textContent.trim() : "",
+        media_error_code: video && video.error ? video.error.code : null,
+        paused: video ? video.paused : true,
+        first_frame_ready: firstFrameReady,
+        time_to_first_frame_ms: metrics ? metrics.time_to_first_frame_ms : null
+      };
+    }""")
+    if state["first_frame_ready"]:
+        outcome = "started"
+    elif state["state"] == "error" or state["error"] or state["media_error_code"] is not None:
+        outcome = "playback_error"
+    else:
+        outcome = "startup_timeout"
+
     return {
         "outcome": outcome,
         "elapsed_ms": (time.perf_counter() - started) * 1000,
@@ -175,6 +183,8 @@ def wait_startup_outcome(page) -> dict[str, object]:
             if state["media_error_code"] is not None else None
         ),
         "media_error_code": state["media_error_code"],
+        "first_frame_ready": state["first_frame_ready"],
+        "time_to_first_frame_ms": state["time_to_first_frame_ms"],
     }
 
 
