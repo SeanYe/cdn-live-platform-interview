@@ -51,16 +51,20 @@ def write_markdown(report: dict[str, object]) -> None:
         summary = summaries[protocol]
         rows.append(
             "| {protocol} | {n} | {ttff50:.1f} / {ttff95:.1f} | "
-            "{play50:.1f} / {play95:.1f} | {rb_count:.2f} | {rb_ms:.1f} | {rb_ratio:.3f}% |".format(
+            "{play50:.1f} / {play95:.1f} | {rbc_mean:.2f} / {rbc_p95:.2f} | "
+            "{rbms_mean:.1f} / {rbms_p95:.1f} | {rbr_mean:.3f}% / {rbr_p95:.3f}% |".format(
                 protocol=protocol,
                 n=summary["sample_count"],
                 ttff50=summary["time_to_first_frame_ms"]["p50"],
                 ttff95=summary["time_to_first_frame_ms"]["p95"],
                 play50=summary["time_to_playing_ms"]["p50"],
                 play95=summary["time_to_playing_ms"]["p95"],
-                rb_count=summary["rebuffer_count"]["mean"],
-                rb_ms=summary["rebuffer_ms"]["mean"],
-                rb_ratio=summary["rebuffer_ratio_pct"]["mean"],
+                rbc_mean=summary["rebuffer_count"]["mean"],
+                rbc_p95=summary["rebuffer_count"]["p95"],
+                rbms_mean=summary["rebuffer_ms"]["mean"],
+                rbms_p95=summary["rebuffer_ms"]["p95"],
+                rbr_mean=summary["rebuffer_ratio_pct"]["mean"],
+                rbr_p95=summary["rebuffer_ratio_pct"]["p95"],
             )
         )
     content = "\n".join([
@@ -74,7 +78,7 @@ def write_markdown(report: dict[str, object]) -> None:
         "",
         "## Summary",
         "",
-        "| Protocol | Samples | First-frame p50/p95 (ms) | Playing p50/p95 (ms) | Mean rebuffer count | Mean rebuffer ms | Mean rebuffer ratio |",
+        "| Protocol | Samples | First-frame p50/p95 (ms) | Playing p50/p95 (ms) | Rebuffer count mean/p95 | Rebuffer ms mean/p95 | Rebuffer ratio mean/p95 |",
         "|---|---:|---:|---:|---:|---:|---:|",
         *rows,
         "",
@@ -83,7 +87,7 @@ def write_markdown(report: dict[str, object]) -> None:
         "- First-frame time: Play click to the first requestVideoFrameCallback callback.",
         "- Playing time: Play click to the first playing event.",
         "- Rebuffering starts at post-first-frame waiting and closes on resumed playing; an interval still open at Stop contributes duration but not the recovered-event count.",
-        "- Rebuffer ratio is cumulative post-first-frame waiting time divided by the fixed observation window.",
+        "- Rebuffer ratio is cumulative post-first-frame waiting time divided by the fixed observation window. p95 uses the nearest-rank method (for n=5, p95 is the maximum observed sample).",
         "- This is a local Chromium runner baseline. It does not measure capture-to-display latency.",
         "- currentTime and mediaTime are media-timeline values; expectedDisplayTime is browser compositor metadata, not a capture timestamp.",
         "- Results depend on browser build, runner, SRS configuration, source profile and CDN/browser cache state; do not interpret as a universal protocol ranking.",
