@@ -149,13 +149,28 @@ def main() -> int:
                     )
 
                     page.wait_for_timeout(OBSERVATION_WINDOW_MS)
+                    active_metrics = page.evaluate("() => window.__p2Metrics.snapshot()")
+                    if active_metrics["video_width"] <= 0 or active_metrics["video_height"] <= 0:
+                        raise RuntimeError(protocol + ": no decoded video dimensions before teardown")
                     page.locator("#stop-button").click()
                     page.wait_for_function(
                         """() => document.querySelector("#player-status").dataset.state === "idle" &&
                           document.querySelector("#video").paused""",
                         timeout=10000,
                     )
-                    metrics = page.evaluate("() => window.__p2Metrics.snapshot()")
+                    stopped_metrics = page.evaluate("() => window.__p2Metrics.snapshot()")
+                    # stopPlayback removes src and calls video.load(), which clears
+                    # videoWidth/videoHeight. Preserve the final in-session decode
+                    # snapshot while using post-stop metrics for the teardown state
+                    # and final rebuffer accounting.
+                    metrics = {
+                        **stopped_metrics,
+                        "video_width": active_metrics["video_width"],
+                        "video_height": active_metrics["video_height"],
+                        "ready_state": active_metrics["ready_state"],
+                        "current_time": active_metrics["current_time"],
+                        "active_playback_snapshot": active_metrics,
+                    }
                     sample: dict[str, object] = {
                         "sample": sample_index + 1,
                         "protocol": protocol,
