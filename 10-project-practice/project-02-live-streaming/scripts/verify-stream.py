@@ -11,7 +11,7 @@ import tempfile
 import time
 from pathlib import Path
 from urllib.error import URLError
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 from urllib.request import urlopen
 
 BASE_URL = os.environ.get("HTTP_BASE_URL", "http://127.0.0.1:8080").rstrip("/")
@@ -34,50 +34,73 @@ def is_mpeg_ts(data: bytes) -> bool:
     return all(data[offset] == 0x47 for offset in range(0, min(len(data), 188 * 4), 188))
 
 
-def wait_for_hls() -> tuple[str, str, bytes]:
+def is_playlist_uri(uri: str) -> bool:
+    return urlparse(uri).path.lower().endswith(".m3u8")
+
+
+def wait_for_hls() -> tuple[str, str, str, bytes]:
     deadline = time.monotonic() + READY_TIMEOUT
     last_error = "playlist not available"
     while time.monotonic() < deadline:
         try:
-            playlist = fetch(HLS_URL).decode("utf-8", errors="replace")
-            if not playlist.lstrip().startswith("#EXTM3U"):
-                raise RuntimeError(f"HLS response is not an M3U8 playlist: {playlist[:160]!r}")
+            current_url = HLS_URL
+            visited: set[str] = set()
+            playlist = ""
+            # SRS hls_ctx mode returns a per-viewer child media playlist.
+            # Follow playlist-to-playlist URIs before fetching TS media files.
+            for _ in range(4):
+                if current_url in visited:
+                    raise RuntimeError(f"playlist context loop detected at {current_url}")
+                visited.add(current_url)
 
-            segment_refs = [
-                line.strip()
-                for line in playlist.splitlines()
-                if line.strip() and not line.lstrip().startswith("#")
-            ]
-            if not segment_refs:
-                last_error = f"valid playlist has no media segment URI yet: {playlist[:240]!r}"
-                time.sleep(1)
-                continue
+                playlist = fetch(current_url).decode("utf-8", errors="replace")
+                if not playlist.lstrip().startswith("#EXTM3U"):
+                    raise RuntimeError(
+                        f"{current_url} is not an M3U8 playlist: {playlist[:160]!r}"
+                    )
 
-            # Prefer newest segments. SRS removes old TS files as the live
-            # playlist window advances, so the oldest URI can disappear
-            # between reading the playlist and fetching its segment.
-            diagnostics: list[str] = []
-            for segment_ref in reversed(segment_refs):
-                segment_url = urljoin(HLS_URL, segment_ref)
-                try:
-                    segment = fetch(segment_url)
-                except (OSError, URLError, RuntimeError) as exc:
-                    diagnostics.append(f"{segment_ref!r}: {exc}")
+                refs = [
+                    line.strip()
+                    for line in playlist.splitlines()
+                    if line.strip() and not line.lstrip().startswith("#")
+                ]
+                if not refs:
+                    last_error = f"{current_url} has no media URI yet"
+                    break
+
+                child_playlist = next((ref for ref in refs if is_playlist_uri(ref)), None)
+                if child_playlist:
+                    current_url = urljoin(current_url, child_playlist)
                     continue
-                if is_mpeg_ts(segment):
-                    return playlist, segment_url, segment
-                diagnostics.append(
-                    f"{segment_ref!r} -> {segment_url}: "
-                    f"{len(segment)} bytes, prefix={segment[:16].hex() or '<empty>'}"
-                )
 
-            last_error = (
-                "no complete MPEG-TS segment in current playlist; "
-                + "; ".join(diagnostics[-3:])
-            )
+                # This is a media playlist. Prefer newest segments: SRS removes
+                # old TS files as its live playlist window advances.
+                diagnostics: list[str] = []
+                for segment_ref in reversed(refs):
+                    segment_url = urljoin(current_url, segment_ref)
+                    try:
+                        segment = fetch(segment_url)
+                    except (OSError, URLError, RuntimeError) as exc:
+                        diagnostics.append(f"{segment_ref!r}: {exc}")
+                        continue
+                    if is_mpeg_ts(segment):
+                        return playlist, current_url, segment_url, segment
+                    diagnostics.append(
+                        f"{segment_ref!r} -> {segment_url}: "
+                        f"{len(segment)} bytes, prefix={segment[:16].hex() or '<empty>'}"
+                    )
+
+                last_error = (
+                    f"media playlist {current_url} has no complete MPEG-TS segment; "
+                    + "; ".join(diagnostics[-3:])
+                )
+                break
+            else:
+                last_error = f"too many nested playlists starting from {HLS_URL}"
         except (OSError, URLError, UnicodeError, RuntimeError) as exc:
             last_error = str(exc)
         time.sleep(1)
+
     raise TimeoutError(f"HLS not ready within {READY_TIMEOUT}s: {last_error}")
 
 
@@ -128,17 +151,19 @@ def verify_codecs(segment_data: bytes) -> tuple[set[str], Path]:
 
 def main() -> int:
     try:
-        playlist, segment_url, segment_data = wait_for_hls()
+        playlist, media_playlist_url, segment_url, segment_data = wait_for_hls()
         verify_flv()
         codecs, segment_path = verify_codecs(segment_data)
         print("PASS: HTTP-FLV returned a valid FLV header.")
-        print("PASS: HLS playlist and a complete MPEG-TS segment are available.")
+        print("PASS: SRS HLS context playlist and media playlist were followed.")
+        print("PASS: HLS media playlist and a complete MPEG-TS segment are available.")
         print(f"PASS: ffprobe detected codecs: {', '.join(sorted(codecs))}.")
-        print(f"HLS playlist: {HLS_URL}")
+        print(f"HLS entry playlist: {HLS_URL}")
+        print(f"HLS media playlist: {media_playlist_url}")
         print(f"HTTP-FLV: {FLV_URL}")
         print(f"Verified HLS segment: {segment_url}")
         print(f"Verified segment size: {len(segment_data)} bytes")
-        print(f"Playlist media segment count: {sum(1 for line in playlist.splitlines() if line.strip() and not line.lstrip().startswith('#'))}")
+        print(f"Media playlist segment count: {sum(1 for line in playlist.splitlines() if line.strip() and not line.lstrip().startswith('#'))}")
         print(f"Temporary segment inspected: {segment_path}")
         segment_path.unlink(missing_ok=True)
         return 0

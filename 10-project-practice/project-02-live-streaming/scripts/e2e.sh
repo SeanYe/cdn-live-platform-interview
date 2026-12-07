@@ -31,6 +31,8 @@ cleanup() {
     wait "$PUBLISHER_PID" 2>/dev/null
   fi
   "${COMPOSE[@]}" logs --no-color srs > "$ARTIFACT_DIR/srs.log" 2>&1
+  mkdir -p "$ARTIFACT_DIR/hls-snapshot"
+  cp -a "$PROJECT_DIR/data/hls/." "$ARTIFACT_DIR/hls-snapshot/" 2>/dev/null || true
   "${COMPOSE[@]}" down --remove-orphans
 }
 trap cleanup EXIT

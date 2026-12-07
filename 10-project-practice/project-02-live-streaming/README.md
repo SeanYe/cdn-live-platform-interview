@@ -114,7 +114,7 @@ python3 scripts/verify-stream.py
 3. ffprobe 从 TS segment 识别出 H.264 视频与 AAC 音频轨道。
 4. HTTP-FLV endpoint 返回有效 FLV header（`FLV` signature、version 1）。
 
-HLS segment 需要等待分片边界和关键帧；脚本通过轮询等待 ready（默认最多 45 秒），不是用固定 sleep 假设输出已经可用。
+SRS v6 默认启用 `hls_ctx` / `hls_ts_ctx`：首次 HLS 请求返回带会话 ID 的上下文 playlist，该 playlist 再指向同一 stream 的会话媒体 playlist，TS URI 也携带会话参数。验证器会跟随这两级 playlist，再读取最新可用 TS segment，不会把上下文 playlist 当作 TS 文件。HLS segment 需要等待分片边界和关键帧；脚本通过轮询等待 ready（默认最多 60 秒），不是用固定 sleep 假设输出已经可用。
 
 ## 8. 一键端到端实验
 
