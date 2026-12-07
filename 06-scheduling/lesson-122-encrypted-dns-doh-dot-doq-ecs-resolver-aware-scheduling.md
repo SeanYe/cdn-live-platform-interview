@@ -820,19 +820,33 @@ func normalizeECS(h PrefixHint) (*netip.Prefix, *netip.Prefix, bool) {
         return nil, nil, false
     }
 
-    bits := h.Prefix.Bits()
-    if int(h.SourceLength) != bits {
+    addr := h.Prefix.Addr()
+    switch h.Family {
+    case 1: // AFI IPv4
+        if !addr.Is4() {
+            return nil, nil, false
+        }
+    case 2: // AFI IPv6
+        if !addr.Is6() || addr.Is4In6() {
+            return nil, nil, false
+        }
+    default:
         return nil, nil, false
     }
-    if int(h.ScopeLength) > h.Prefix.Addr().BitLen() {
+
+    bits := h.Prefix.Bits()
+    if int(h.SourceLength) != bits || h.ScopeLength > h.SourceLength {
+        return nil, nil, false
+    }
+    if int(h.ScopeLength) > addr.BitLen() {
         return nil, nil, false
     }
 
     source := h.Prefix.Masked()
     scope := netip.PrefixFrom(source.Addr(), int(h.ScopeLength)).Masked()
 
-    // RFC 7871 的 Scope 需要按响应语义解释。
-    // 本地实现还应校验 Family、地址族、长度和 Query/Response 关联关系。
+    // Scope 比 Source 更宽或相等；它不是客户端的精确位置。
+    // 完整 Parser 还应校验 Query/Response 的 ECS 关联与地址字节长度。
     return &source, &scope, true
 }
 ~~~
