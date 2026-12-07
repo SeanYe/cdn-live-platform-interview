@@ -884,6 +884,9 @@ func ValidateIntent(now time.Time, in Intent, asset Asset) Decision {
         }
 
     case KindSourceRTBH:
+        if in.PeerID != "" || in.ProviderID != "" {
+            return Decision{Reason: "source RTBH is restricted to the local AS control plane"}
+        }
         if in.Match.Source == nil || !in.Match.Source.IsValid() {
             return Decision{Reason: "source RTBH requires a source prefix"}
         }
