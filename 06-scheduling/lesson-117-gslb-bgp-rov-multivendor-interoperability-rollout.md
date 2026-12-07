@@ -106,7 +106,8 @@ CapabilityKey =
 | BIRD 2.20.1 | 一个 RPKI protocol instance 配置一个 Cache；可建立多个 protocol instance；支持 TCP/SSH 传输和 RTR 版本上下限配置 | 用 roa_check() 在 Import Filter 中判断；支持 RPKI Reload 自动/手动重新评估 | 多实例并存时数据表隔离与路由策略；reload 的触发范围与 settle 时间；不能将多个 Cache 的 Serial 当成共同序列 |
 | GoBGP upstream RPKI 文档与当前源码 | 使用 RpkiServers 配置 RTR Server；CLI 可查看 Server 状态、ROA 表和路由验证详情 | RPKI Validation Result 可作为 Policy Condition；Reject Invalid 由策略显式定义 | 多 Server 同时配置时的优先级/故障切换、路由重评估和版本差异必须对具体构建测试，不从单个配置示例推断自动主备 |
 | Junos OS RPKI 文档 | 使用 Validation Database 与一个或多个 RPKI Cache Session；可观察 Up/Down/Connect/Ex-Full 等状态 | 验证状态需由 Routing Policy 使用；文档说明 Validation State 可借助非传递扩展社区在 iBGP 内传递 | 某些 Origin Validation State 扩展社区相关路由选择行为存在文档限制；不同 Junos 版本、平台和 BGP 更新路径需核验 |
-| Cisco 8000 / IOS XR iBGP Validation 特性 | 2026-09-11 更新的 8000 系列文档明确描述 inbound iBGP ROV | IOS XR 26.2.1 起，指定 8000 平台可按全局/VRF/邻居启用；默认仅赋验证状态，必须配置 RPL 决定拒绝/接受 | 该文档描述的是特定平台上的 iBGP inbound 能力，不能外推到所有 IOS XR 产品、所有 eBGP 场景或其他硬件 |
+| Cisco 8000 / IOS XR inbound iBGP ROV | 2026-09-11 更新的 8000 系列文档描述 inbound iBGP Prefix ROV | IOS XR 26.2.1 起，在指定平台可按全局/VRF/邻居启用；默认赋验证状态，需用 RPL 显式定义接受/拒绝 | 仅对 inbound iBGP；该功能不应用于 outbound eBGP Policy |
+| Cisco 8000 / IOS XR outbound eBGP ROV | 2026-06-09 更新的独立文档描述 outbound eBGP Prefix ROV | IOS XR 26.2.1 起，指定平台可在 eBGP 出口执行 Origin 检查；Route Policy 使用 `drop-post-policy-if-RPKI-invalid` | 仅用于 outbound eBGP，不支持 iBGP；Invalid 仅支持 Drop，不能基于该判定改写属性/Community；与 `as-override` 不兼容 |
 
 **版本治理要求：**每一条能力声明都必须附文档 URL、文档检查日期、设备版本/硬件范围、实验结果和限制。没有证据的能力应标为 Unknown，而不是根据厂商名称补齐。
 
@@ -300,9 +301,13 @@ Junos 文档描述 Origin Validation State 扩展社区用于在 iBGP 邻居间�
 
 但必须检查目标 Junos 版本文档中有关扩展社区支持范围的说明。文档指出某些扩展社区相关的特定 Route Selection Procedure 行为并不支持；不能只看到 Community Match 可用，就认为路由选择过程会自动按 RFC 8097 改变。
 
-## 9. Cisco IOS XR：特性范围必须落到具体平台与版本
+## 9. Cisco IOS XR：Inbound iBGP 与 outbound eBGP 是两项不同特性
 
-Cisco 8000 系列的 BGP 配置文档于 2026-09-11 更新，记录了 inbound iBGP Prefix RPKI Validation：
+不能把 Cisco 文档中的“BGP RPKI Validation”视为单一能力。Cisco 8000 的 IOS XR 26.2.1 文档分别描述了 inbound iBGP 和 outbound eBGP 两条处理路径，配置入口、适用方向和策略动作并不相同。
+
+### 9.1 Inbound iBGP Prefix ROV
+
+Cisco 8000 系列 inbound iBGP 文档于 2026-09-11 更新，说明：
 
 - 引入版本为 IOS XR 26.2.1。
 - 仅适用于文档列出的 Cisco 8000 平台/ASIC 范围。
@@ -311,17 +316,30 @@ Cisco 8000 系列的 BGP 配置文档于 2026-09-11 更新，记录了 inbound i
 - 默认只是赋予 Valid / Invalid / NotFound 状态，不自动丢弃 Invalid。
 - 必须使用 RPL 或其他 BGP 策略显式定义接受/拒绝行为。
 - 可对指定 iBGP 邻居关闭验证。
+- 该 inbound iBGP 特性明确不应用于 outbound eBGP Policy。
 
-因此不能把这一条新能力概括成“Cisco 已经在所有平台上支持 iBGP ROV”，也不能把 inbound iBGP validation 理解成 outbound eBGP policy 验证能力。
+### 9.2 Outbound eBGP Prefix ROV
+
+Cisco 8000 另有独立的 outbound eBGP ROV 文档，更新于 2026-06-09，同样记录 IOS XR 26.2.1 特性。它针对向外部 eBGP 邻居发布路由前的本地 Origin AS 检查：
+
+- 仅适用于 outbound eBGP 宣告，不支持 iBGP Session。
+- 支持文档列出的 Cisco 8000 平台/ASIC 范围；Address Family 包括 IPv4/IPv6 Unicast，适用于 GRT 和 VRF。
+- 使用 Route Policy 的 `drop-post-policy-if-RPKI-invalid` 动作，撤销/阻止 Invalid 前缀的出口公告。
+- 对 Invalid 判定只支持 Drop，不支持根据该验证结果修改路由属性或 Community。
+- 与 `as-override` 配置不兼容。
+- 文档说明特定 AS_PATH 修改（如 `replace-as`、`remove-private-as`）在 RPKI 检查前处理，因此测试向量必须覆盖最终用于检查的 Origin AS 语义。
+
+因此，这两项能力不能互相替代：inbound iBGP 功能是为内部接收路径赋状态并由 RPL 处理；outbound eBGP 功能是在出口对本地公告执行受限的 Invalid Drop 检查。它们都不能外推成所有 IOS XR 产品、硬件和版本均支持相同 ROV 行为。
 
 生产能力矩阵至少应记录：
 
 - Product ID、ASIC/线卡型号。
 - IOS XR 完整版本和补丁。
-- 是否属于 26.2.1 特性支持范围。
+- inbound iBGP 与 outbound eBGP 两个功能分别是否支持。
 - 目标 Address Family 和 VRF。
 - 验证数据源与 ROV State 获取方式。
-- RPL 匹配条件和默认 disposition。
+- RPL 匹配条件、动作限制和策略处理顺序。
+- `as-override` 等不兼容配置。
 - 配置提交、回读和回滚方式。
 
 ## 10. 统一 ROV Policy Contract：只统一业务语义，不强行统一厂商配置
@@ -1325,4 +1343,5 @@ func TestExternalEBGPRequiresStripEvenWithoutInternalOVS(t *testing.T) {
 - [Junos OS BGP Origin Validation](https://www.juniper.net/documentation/us/en/software/junos/bgp/topics/topic-map/bgp_origin_validation.html)
 - [Junos OS show validation session](https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-validation-session.html)
 - [Cisco 8000 IOS XR — BGP RPKI-based origin validation on inbound iBGP prefixes](https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/bgp/bgp-config-cisco8000/r-wrapper-bgp-session-security-mechanisms/c-bgp-rpki-based-origin-validation-for-ibgp-updates-.html)
+- [Cisco 8000 IOS XR — BGP RPKI-based origin validation for outbound eBGP prefixes](https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/bgp/bgp-config-cisco8000/r-wrapper-bgp-session-security-mechanisms/c-bgp-rpki-based-origin-validation-on-outbound-overv.html)
 - [RPKI Router Support Overview](https://rpki.readthedocs.io/en/latest/ops/router-support.html)
