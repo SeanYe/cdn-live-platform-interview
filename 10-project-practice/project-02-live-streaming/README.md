@@ -284,40 +284,41 @@ bash scripts/p3-weak-network-e2e.sh
 
 ### P3 实测结果（GitHub Actions / 2026-12-07）
 
-测试使用 Ubuntu runner、Chromium、SRS v6.0-r3、FFmpeg 合成的 1280×720@25fps H.264/AAC 流；播放器库为 flv.js 1.6.2 与 hls.js 1.7.4。每个「网络档位 × 协议」3 个样本，首帧后观测 10 秒。
+测试使用 Ubuntu runner、Chromium、SRS v6.0-r3、FFmpeg 合成的 1280×720@25fps H.264/AAC 流；播放器库为 flv.js 1.6.2 与 hls.js 1.7.4。每个「网络档位 × 协议」3 个样本，首帧后观测 10 秒。下表数据来自最终 P3 PR run 47770560933（18 个样本，CI passed）。
 
 | 网络档位 | 协议 | 首帧成功 | 首帧时间 p50/p95 (ms) | playing 时间 p50/p95 (ms) | 重缓冲时长 mean/p95 (ms) | 重缓冲率 mean/p95 | qdisc 命中/丢弃包 |
 |---|---|---:|---:|---:|---:|---:|---:|
-| baseline | HTTP-FLV | 3/3 | 29.8 / 38.0 | 29.4 / 53.6 | 271.3 / 370.4 | 2.705% / 3.687% | 0 / 0 |
-| baseline | HLS | 3/3 | 46.6 / 47.0 | 38.4 / 38.7 | 0.0 / 0.0 | 0.000% / 0.000% | 0 / 0 |
-| constrained | HTTP-FLV | 3/3 | 846.9 / 1113.4 | 1472.6 / 1763.5 | 0.0 / 0.0 | 0.000% / 0.000% | 387 / 0 |
-| constrained | HLS | 2/3 | 3571.7 / 3763.4 | 3569.4 / 3762.8 | 4103.8 / 4239.1 | 40.956% / 42.337% | 705 / 2 |
-| poor_mobile | HTTP-FLV | 3/3 | 2962.1 / 3062.4 | 2969.7 / 3064.1 | 644.5 / 1095.0 | 6.422% / 10.909% | 318 / 5 |
-| poor_mobile | HLS | 2/3 | 6150.8 / 7275.2 | 6149.9 / 7270.7 | 6944.5 / 8040.3 | 69.237% / 80.066% | 579 / 6 |
+| baseline | HTTP-FLV | 3/3 | 30.0 / 60.3 | 28.6 / 68.5 | 529.9 / 582.6 | 5.286% / 5.797% | 0 / 0 |
+| baseline | HLS | 3/3 | 46.2 / 46.5 | 42.4 / 44.8 | 3.4 / 10.3 | 0.034% / 0.103% | 0 / 0 |
+| constrained | HTTP-FLV | 3/3 | 813.1 / 1779.5 | 1177.4 / 2123.4 | 466.7 / 1258.9 | 4.542% / 12.265% | 384 / 3 |
+| constrained | HLS | 3/3 | 3679.3 / 3712.8 | 3682.7 / 3716.7 | 3680.5 / 4092.3 | 36.683% / 40.807% | 979 / 5 |
+| poor_mobile | HTTP-FLV | 3/3 | 1145.3 / 1663.0 | 1692.3 / 1993.9 | 612.6 / 913.4 | 5.912% / 8.628% | 315 / 2 |
+| poor_mobile | HLS | 2/3 | 6946.3 / 7563.1 | 6935.7 / 7553.1 | 7856.8 / 8026.5 | 78.422% / 80.135% | 516 / 8 |
 
 说明：
-- 首帧、playing、重缓冲统计仅对成功开始播放的样本计算；“首帧成功”分母仍为该档位的 3 个完整尝试。
-- constrained 与 poor_mobile 下，HLS 各有 1 次启动失败，播放器报告 `Failed to load because no supported source was found`。原始 JSON 保留了失败样本、错误信息和 qdisc 计数；不将其排除在成功率之外。
-- qdisc 命中/丢弃包为该协议、该网络档位 3 个样本的合计。受限档位均有实际命中，丢包档位记录到丢包。
-- p95 使用 nearest-rank。n=3 时 p95 等于本组最大样本；这里属于描述性数据，不代表总体分布。
+- 首帧时间、playing 时间按启动成功样本计算；重缓冲统计按完成 10 秒观测窗口的样本计算。
+- poor_mobile 下 HLS 有 1 次启动失败，播放器报告 `Failed to load because no supported source was found`。失败样本保留在原始 JSON，不计入成功率分子；该档位仍为 2/3 首帧成功。
+- 受限档位每个协议都出现非零 qdisc 命中计数，部分样本有实际丢包。计数为该协议、该档位 3 个样本合计。
+- 最终 PR run 中 18 个样本都被记录，0 个 runtime interruption，0 个未捕获 page error；浏览器 console 有 1 条错误日志，与受限环境中的资源加载失败相对应。
+- p95 使用 nearest-rank；每组 n=3，p95 是该组最大样本，只用于描述本轮观测，不代表稳定总体分位数。
 
 #### 4 秒完全丢包后的恢复
 
 | 协议 | 实测断网时长 (ms) | qdisc 命中/丢弃包 | 缓冲区末端增长 (s) | currentTime 增长 (s) | 恢复观测耗时 (ms) | 自动恢复 |
 |---|---:|---:|---:|---:|---:|---|
-| HTTP-FLV | 4004.8 | 8 / 8 | 8.040 | 1.014 | 3718 | 是 |
-| HLS | 4003.7 | 8 / 8 | 6.000 | 1.019 | 1372 | 是 |
+| HTTP-FLV | 4015.1 | 7 / 7 | 8.400 | 1.010 | 3748 | 是 |
+| HLS | 4006.2 | 8 / 8 | 6.000 | 1.013 | 1358 | 是 |
 
-自动恢复要求缓冲区末端和媒体时间各推进至少 1 秒、视频保持未暂停且无媒体错误。该轮两种协议均满足。此前 8 秒完全丢包试验未能满足媒体时间恢复判据，因此不能把这里的结果外推为 8 秒或更长断网也能恢复。
+自动恢复要求缓冲区末端和媒体时间各推进至少 1 秒、视频保持未暂停且无媒体错误。该轮两种协议均满足。此前 8 秒完全丢包试验未满足媒体时间恢复判据，因此不能把这里的结果外推为 8 秒或更长断网也能恢复。
 
 #### CI 与原始证据
 
-- [P3 弱网实验 — PR run](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47767811065)（通过）
-- [P3 弱网实验 — PR Artifact](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47767811065/artifacts/16036857238)
-- [P3 弱网实验 — Push run](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47767802370)（通过）
-- [P2 Chromium 双协议回归](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47767811044)（通过）
-- [P0 协议 smoke test](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47767811056)（通过）
-- [Mermaid 文档校验](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47767811070)（通过）
+- [P3 弱网实验 — PR run](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47770560933)（通过）
+- [P3 弱网实验 — PR Artifact](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47770560933/artifacts/16038296625)
+- [P3 弱网实验 — Push run](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47770555348)（通过）
+- [P2 Chromium 双协议回归](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47770560886)（通过）
+- [P0 协议 smoke test](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47770561022)（通过）
+- [Mermaid 文档校验](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47770560960)（通过）
 
 PR Artifact 保存原始 JSON、Markdown 汇总、6 张网络档位截图、2 张断网恢复截图、Playwright trace、SRS/FFmpeg 日志、HLS 快照及协议 smoke test 日志。
 
