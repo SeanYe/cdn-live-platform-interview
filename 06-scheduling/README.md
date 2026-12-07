@@ -61,6 +61,7 @@
 - [第一百一十七课：GSLB BGP ROV 多厂商互操作：能力矩阵、策略一致性与灰度启用](lesson-117-gslb-bgp-rov-multivendor-interoperability-rollout.md)：深入 FRR/BIRD/GoBGP/Junos/IOS XR 的 ROV 行为差异、版本化能力 Manifest、统一策略契约、RFC 8097/10102 状态传播边界、跨厂商测试向量、Observe/Shadow/Canary 灰度及回滚。
 - [第一百一十八课：GSLB BGP 路由策略静态分析与形式化验证](lesson-118-gslb-bgp-routing-policy-static-analysis-formal-verification.md)：深入厂商配置到 Typed Policy IR 的语义规范化、eBGP Import/Export 覆盖、前缀授权与长度检查、来源感知的路由传播验证、SAT/SMT 不确定性、反例生成、多厂商语义差分和安全发布门禁。
 - [第一百一十九课：DNSSEC 生产运维、密钥生命周期与信任链治理](lesson-119-dnssec-production-operations-key-lifecycle-trust-chain-governance.md)：深入 KSK/ZSK/CSK 与 KASP、HSM 密钥托管、KSK/ZSK 轮换时序、DS/CDS/CDNSKEY 与 RFC 9615 初始信任引导、RFC 5011/9718 Trust Anchor、RFC 8901 多签名、多供应商验证、Go 幂等状态机和故障演练。
+- [第一百二十课：权威 DNS 抗 DDoS 与协议级安全治理](lesson-120-authoritative-dns-ddos-protocol-security-governance.md)：深入 DNS 反射放大、DNS Cookies/RFC 9018、权威 RRL、ANY 最小响应、EDNS UDP 尺寸与 RFC 9715/10001 分片规避、Random QNAME/NXDOMAIN Flood、NSEC3 DoS 成本、TCP/Anycast 容量、Go 有界准入和应急演练。
 
 ## 学习目标
 
