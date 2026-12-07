@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1220">
+  <title>Project 02 · Live Playback Lab</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/flv.js@1.6.2/dist/flv.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/hls.js@1.7.4/dist/hls.min.js"></script>
+  <script defer src="./player.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="masthead">
+      <div>
+        <p class="eyebrow">PROJECT 02 / LIVE STREAMING</p>
+        <h1>Browser Playback Lab</h1>
+        <p class="subtitle">同一条 RTMP 输入流，分别验证 HTTP-FLV 与 HLS 的浏览器解码链路。</p>
+      </div>
+      <span class="environment">LOCAL LAB</span>
+    </header>
+
+    <section class="player-card" aria-label="Live player">
+      <div class="video-stage">
+        <video id="video" data-testid="video" controls muted playsinline preload="none"></video>
+        <div class="video-overlay" id="empty-state">
+          <span class="play-mark">▶</span>
+          <strong>选择协议并开始播放</strong>
+          <span>测试流由 FFmpeg 实时生成</span>
+        </div>
+      </div>
+
+      <div class="controls">
+        <label class="field">
+          <span>播放协议</span>
+          <select id="protocol" aria-label="Playback protocol">
+            <option value="flv">HTTP-FLV · flv.js / MSE</option>
+            <option value="hls">HLS · hls.js / Native HLS</option>
+          </select>
+        </label>
+        <label class="field stream-field">
+          <span>Stream 路径</span>
+          <input id="stream-path" aria-label="Stream path" value="/live/livestream" spellcheck="false">
+        </label>
+        <div class="actions">
+          <button id="play-button" class="primary">开始播放</button>
+          <button id="stop-button" class="secondary" disabled>停止</button>
+        </div>
+      </div>
+
+      <div class="status-row">
+        <div>
+          <span class="muted-label">PLAYER STATE</span>
+          <strong id="player-status" data-testid="player-status" data-state="idle">Idle</strong>
+        </div>
+        <div class="status-right">
+          <span class="muted-label">STREAM URL</span>
+          <code id="stream-url" data-testid="stream-url">-</code>
+        </div>
+      </div>
+      <p id="error-message" class="error-message" role="alert" hidden></p>
+    </section>
+
+    <section class="telemetry" aria-label="Playback telemetry">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">BROWSER TELEMETRY</p>
+          <h2>解码与播放状态</h2>
+        </div>
+        <span class="muted-note">数值由 HTMLVideoElement 实时读取</span>
+      </div>
+      <div class="metric-grid">
+        <article class="metric"><span>Resolution</span><strong id="resolution" data-testid="resolution">-</strong></article>
+        <article class="metric"><span>Current time</span><strong id="current-time" data-testid="current-time">0.00 s</strong></article>
+        <article class="metric"><span>Ready state</span><strong id="ready-state" data-testid="ready-state">0</strong></article>
+        <article class="metric"><span>Buffered end</span><strong id="buffered-end" data-testid="buffered-end">0.00 s</strong></article>
+        <article class="metric"><span>Paused</span><strong id="paused" data-testid="paused">true</strong></article>
+        <article class="metric"><span>Network state</span><strong id="network-state" data-testid="network-state">EMPTY</strong></article>
+      </div>
+    </section>
+
+    <section class="event-panel">
+      <div class="section-heading compact">
+        <div>
+          <p class="eyebrow">PLAYER EVENTS</p>
+          <h2>事件日志</h2>
+        </div>
+        <button id="clear-log" class="text-button">清空</button>
+      </div>
+      <ol id="event-log" aria-live="polite">
+        <li>Player page ready.</li>
+      </ol>
+    </section>
+
+    <footer>
+      <span>flv.js 1.6.2 · hls.js 1.7.4 · SRS v6.0-r3</span>
+      <span>Playback validation only · Not a latency benchmark</span>
+    </footer>
+  </main>
+</body>
+</html>

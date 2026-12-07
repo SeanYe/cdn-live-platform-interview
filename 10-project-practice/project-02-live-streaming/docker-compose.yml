@@ -11,4 +11,5 @@ services:
     volumes:
       - ./srs/srs.conf:/usr/local/srs/conf/srs.conf:ro
       - ./data/hls:/usr/local/srs/objs/nginx/html
+      - ./web:/usr/local/srs/objs/nginx/html/player:ro
     restart: unless-stopped
