@@ -58,6 +58,7 @@
 - [第一百一十四课：GSLB BGP 策略控制面的跨地域一致性与故障恢复](lesson-114-gslb-bgp-cross-region-consistency-failover-recovery.md)：深入控制状态强一致边界、跨地域共识拓扑、策略与 Outbox 原子提交、Epoch/Fencing、网络分区与新主接管、Unknown 命令恢复、Learner 追平、Snapshot/日志恢复及设备 Reconcile。
 - [第一百一十五课：GSLB BGP 控制面端到端可观测性与一致性 SLO](lesson-115-gslb-bgp-end-to-end-observability-consistency-slo.md)：深入 Change ID/Branch ID 关联、事件时间与时钟误差、BMP/gNMI 视图语义、Evidence Graph、Trace/Event/Metric 分工、低基数 Histogram、分层 SLI/SLO、Evidence Coverage 和故障归因。
 - [第一百一十六课：GSLB BGP RPKI 验证数据链路：Validator、RTR Cache 与 ROV 运行治理](lesson-116-gslb-bgp-rpki-validator-rtr-cache-operations.md)：深入 RPKI Repository/Validator、VRP 快照与摘要、RTR v1 Session/Serial/EOD、Refresh/Retry/Expire、多 Cache 冗余、数据新鲜度、ROV 重评估和 Route Refresh 规模治理。
+- [第一百一十七课：GSLB BGP ROV 多厂商互操作：能力矩阵、策略一致性与灰度启用](lesson-117-gslb-bgp-rov-multivendor-interoperability-rollout.md)：深入 FRR/BIRD/GoBGP/Junos/IOS XR 的 ROV 行为差异、版本化能力 Manifest、统一策略契约、RFC 8097/10102 状态传播边界、跨厂商测试向量、Observe/Shadow/Canary 灰度及回滚。
 
 ## 学习目标
 
