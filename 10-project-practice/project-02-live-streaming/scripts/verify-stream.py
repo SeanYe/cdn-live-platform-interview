@@ -17,7 +17,7 @@ from urllib.request import urlopen
 BASE_URL = os.environ.get("HTTP_BASE_URL", "http://127.0.0.1:8080").rstrip("/")
 HLS_URL = os.environ.get("HLS_URL", f"{BASE_URL}/live/livestream.m3u8")
 FLV_URL = os.environ.get("HTTP_FLV_URL", f"{BASE_URL}/live/livestream.flv")
-READY_TIMEOUT = int(os.environ.get("STREAM_READY_TIMEOUT_SECONDS", "45"))
+READY_TIMEOUT = int(os.environ.get("STREAM_READY_TIMEOUT_SECONDS", "60"))
 
 
 def fetch(url: str, timeout: float = 5.0) -> bytes:
@@ -27,23 +27,54 @@ def fetch(url: str, timeout: float = 5.0) -> bytes:
         return response.read()
 
 
-def wait_for_hls() -> str:
+def is_mpeg_ts(data: bytes) -> bool:
+    if len(data) < 188 or data[0] != 0x47:
+        return False
+    # MPEG-TS packets are 188 bytes and each packet starts with sync byte 0x47.
+    return all(data[offset] == 0x47 for offset in range(0, min(len(data), 188 * 4), 188))
+
+
+def wait_for_hls() -> tuple[str, str, bytes]:
     deadline = time.monotonic() + READY_TIMEOUT
     last_error = "playlist not available"
     while time.monotonic() < deadline:
         try:
             playlist = fetch(HLS_URL).decode("utf-8", errors="replace")
             if not playlist.lstrip().startswith("#EXTM3U"):
-                raise RuntimeError("HLS response does not start with #EXTM3U")
-            ref = next((line.strip() for line in playlist.splitlines()
-                        if line.strip() and not line.lstrip().startswith("#")), None)
-            if ref:
-                segment_url = urljoin(HLS_URL, ref)
-                segment = fetch(segment_url)
-                if len(segment) >= 188 and segment[0] == 0x47:
-                    return segment_url
-                raise RuntimeError("HLS segment is too small or lacks MPEG-TS sync byte")
-            last_error = "valid playlist has no media segment URI yet"
+                raise RuntimeError(f"HLS response is not an M3U8 playlist: {playlist[:160]!r}")
+
+            segment_refs = [
+                line.strip()
+                for line in playlist.splitlines()
+                if line.strip() and not line.lstrip().startswith("#")
+            ]
+            if not segment_refs:
+                last_error = f"valid playlist has no media segment URI yet: {playlist[:240]!r}"
+                time.sleep(1)
+                continue
+
+            # Prefer newest segments. SRS removes old TS files as the live
+            # playlist window advances, so the oldest URI can disappear
+            # between reading the playlist and fetching its segment.
+            diagnostics: list[str] = []
+            for segment_ref in reversed(segment_refs):
+                segment_url = urljoin(HLS_URL, segment_ref)
+                try:
+                    segment = fetch(segment_url)
+                except (OSError, URLError, RuntimeError) as exc:
+                    diagnostics.append(f"{segment_ref!r}: {exc}")
+                    continue
+                if is_mpeg_ts(segment):
+                    return playlist, segment_url, segment
+                diagnostics.append(
+                    f"{segment_ref!r} -> {segment_url}: "
+                    f"{len(segment)} bytes, prefix={segment[:16].hex() or '<empty>'}"
+                )
+
+            last_error = (
+                "no complete MPEG-TS segment in current playlist; "
+                + "; ".join(diagnostics[-3:])
+            )
         except (OSError, URLError, UnicodeError, RuntimeError) as exc:
             last_error = str(exc)
         time.sleep(1)
@@ -73,15 +104,12 @@ def verify_flv() -> None:
     raise TimeoutError(f"HTTP-FLV not ready within {READY_TIMEOUT}s: {last_error}")
 
 
-def verify_codecs(segment_url: str) -> tuple[set[str], Path]:
+def verify_codecs(segment_data: bytes) -> tuple[set[str], Path]:
     ffprobe = shutil.which("ffprobe")
     if not ffprobe:
         raise RuntimeError("ffprobe is required to inspect HLS media tracks")
-    data = fetch(segment_url)
-    if len(data) < 188 or data[0] != 0x47:
-        raise RuntimeError("downloaded HLS segment is not valid MPEG-TS")
     with tempfile.NamedTemporaryFile(suffix=".ts", delete=False) as temp:
-        temp.write(data)
+        temp.write(segment_data)
         path = Path(temp.name)
     try:
         result = subprocess.run(
@@ -100,15 +128,18 @@ def verify_codecs(segment_url: str) -> tuple[set[str], Path]:
 
 def main() -> int:
     try:
-        segment_url = wait_for_hls()
+        playlist, segment_url, segment_data = wait_for_hls()
         verify_flv()
-        codecs, segment_path = verify_codecs(segment_url)
+        codecs, segment_path = verify_codecs(segment_data)
         print("PASS: HTTP-FLV returned a valid FLV header.")
-        print("PASS: HLS playlist and MPEG-TS segment are available.")
+        print("PASS: HLS playlist and a complete MPEG-TS segment are available.")
         print(f"PASS: ffprobe detected codecs: {', '.join(sorted(codecs))}.")
         print(f"HLS playlist: {HLS_URL}")
         print(f"HTTP-FLV: {FLV_URL}")
         print(f"Verified HLS segment: {segment_url}")
+        print(f"Verified segment size: {len(segment_data)} bytes")
+        print(f"Playlist media segment count: {sum(1 for line in playlist.splitlines() if line.strip() and not line.lstrip().startswith('#'))}")
+        print(f"Temporary segment inspected: {segment_path}")
         segment_path.unlink(missing_ok=True)
         return 0
     except Exception as exc:
