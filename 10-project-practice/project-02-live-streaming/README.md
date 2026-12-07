@@ -248,7 +248,7 @@ P2_SAMPLE_COUNT=5 P2_OBSERVATION_WINDOW_MS=10000 bash scripts/p2-measurement-e2e
 | baseline | 0 ms | 0 ms | 0% | 不限制 |
 | constrained | 80 ms | 20 ms | 0.5% | 2500 kbit/s |
 | poor_mobile | 150 ms | 35 ms | 1.0% | 1600 kbit/s |
-| temporary_outage | 0 ms | 0 ms | 100% | 不限制；持续 8 秒后移除 |
+| temporary_outage | 0 ms | 0 ms | 100% | 不限制；持续 4 秒后移除 |
 
 上述值是实验控制参数，不代表某个运营商或真实无线信道的固定特征。
 
@@ -260,7 +260,7 @@ python3 -m playwright install chromium
 bash scripts/p3-weak-network-e2e.sh
 ~~~
 
-完整脚本会启动 SRS 与 FFmpeg 合成推流，先运行 P0 协议 smoke test，再通过 Chromium 对两种协议、三个网络档位分别执行 3 个样本。最后对每种协议执行一次 8 秒完全丢包，并在移除整形后验证浏览器缓冲区是否继续增长。
+完整脚本会启动 SRS 与 FFmpeg 合成推流，先运行 P0 协议 smoke test，再通过 Chromium 对两种协议、三个网络档位分别执行 3 个样本。最后对每种协议执行一次 4 秒完全丢包，并在移除整形后验证浏览器缓冲区是否继续增长。
 
 运行环境需要 Linux、iproute2（提供 tc）以及可无密码执行 sudo -n tc 的权限。GitHub Actions 使用 Ubuntu runner 并显式安装 iproute2。若权限、qdisc 或过滤器不可用，测试会失败，不会静默退化成普通网络播放。
 
@@ -268,7 +268,7 @@ bash scripts/p3-weak-network-e2e.sh
 
 - 延续 P2 的 time_to_first_frame_ms、time_to_playing_ms、rebuffer_count、rebuffer_ms 与 rebuffer_ratio_pct。
 - 每个样本附带 netem qdisc 统计：匹配包数、发送字节数、丢弃包数，以及 qdisc/filter 原始输出。受限档位要求匹配包数大于零，断网恢复场景要求实际观察到丢包。
-- 恢复检查以移除整形时的 video.buffered.end() 为基线，要求缓冲区末端在恢复超时内至少再增长 1 秒；同时保存断网前、断网期间、恢复时和恢复窗口结束时的播放状态。
+- 恢复检查以移除整形时的 video.buffered.end() 为基线，要求缓冲区末端和 video.currentTime 在恢复超时内分别至少再推进 1 秒；仅有数据继续下载但媒体时间没有恢复，不算恢复成功。同时保存断网前、断网期间、恢复时和恢复窗口结束时的播放状态。
 - Artifact 包含 p3-weak-network.json、Markdown 汇总、每档截图、Playwright trace、qdisc/filter 统计、SRS/FFmpeg 日志和协议 smoke test 输出。
 
 ### 解释边界
@@ -277,3 +277,6 @@ bash scripts/p3-weak-network-e2e.sh
 
 
 **弱网启动失败的记录方式：** 对受限档位，浏览器若报告媒体错误或在启动超时内始终未出现首帧，样本将记录为 `playback_error` 或 `startup_timeout`，同时保留错误信息和 qdisc 命中计数；它不再被误判成测试脚本自身异常。CI 仍要求无整形 baseline 的全部样本能正常播放，且 HTTP-FLV/HLS 两种协议在移除断网整形后均能恢复。这样既保留弱网下的真实失败现象，也不降低基础链路与恢复能力的验收条件。
+
+
+**恢复判据修正：** 短时完全丢包改为 4 秒。移除整形后，必须同时观察到缓冲区末端增长至少 1 秒、媒体时间 `currentTime` 前进至少 1 秒且视频未暂停/无媒体错误；仅缓冲区增长不再计作自动播放恢复。

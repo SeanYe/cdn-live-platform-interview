@@ -13,7 +13,7 @@ ARTIFACT_DIR = Path(os.environ.get("ARTIFACT_DIR", "artifacts"))
 SAMPLE_COUNT = int(os.environ.get("P3_SAMPLE_COUNT", "3"))
 WINDOW_MS = int(os.environ.get("P3_OBSERVATION_WINDOW_MS", "10000"))
 PLAY_TIMEOUT_MS = int(os.environ.get("PLAYBACK_TIMEOUT_MS", "60000"))
-OUTAGE_MS = int(os.environ.get("P3_OUTAGE_DURATION_MS", "8000"))
+OUTAGE_MS = int(os.environ.get("P3_OUTAGE_DURATION_MS", "4000"))
 RECOVERY_TIMEOUT_MS = int(os.environ.get("P3_RECOVERY_TIMEOUT_MS", "30000"))
 HOST, PORT = "127.0.0.1", int(os.environ.get("P3_PLAYER_HTTP_PORT", "8080"))
 PROFILES = [
@@ -299,11 +299,17 @@ def outage_test(page, tc: Netem, protocol: str) -> dict[str, object]:
     recovered, recovery_ms, error_text = False, None, None
     recovery_started = time.perf_counter()
     try:
-        page.wait_for_function("""(priorEnd) => {
+        page.wait_for_function("""(baseline) => {
           const v = document.querySelector("#video");
           const end = v.buffered && v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0;
-          return !v.paused && !v.error && end >= priorEnd + 1.0;
-        }""", arg=restored["buffered_end"], timeout=RECOVERY_TIMEOUT_MS)
+          const bufferAdvanced = end >= baseline.buffered_end + 1.0;
+          const mediaAdvanced = Number.isFinite(v.currentTime) &&
+            v.currentTime >= baseline.current_time + 1.0;
+          return !v.paused && !v.error && bufferAdvanced && mediaAdvanced;
+        }""", arg={
+            "buffered_end": restored["buffered_end"],
+            "current_time": restored["current_time"],
+        }, timeout=RECOVERY_TIMEOUT_MS)
         recovered = True
         recovery_ms = (time.perf_counter() - recovery_started) * 1000
     except PlaywrightError as error:

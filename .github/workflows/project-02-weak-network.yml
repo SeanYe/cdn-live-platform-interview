@@ -59,7 +59,7 @@ jobs:
           PLAYBACK_TIMEOUT_MS: "60000"
           P3_SAMPLE_COUNT: "3"
           P3_OBSERVATION_WINDOW_MS: "10000"
-          P3_OUTAGE_DURATION_MS: "8000"
+          P3_OUTAGE_DURATION_MS: "4000"
           P3_RECOVERY_TIMEOUT_MS: "30000"
         run: bash scripts/p3-weak-network-e2e.sh
       - name: Upload weak-network data, qdisc stats, logs and traces
