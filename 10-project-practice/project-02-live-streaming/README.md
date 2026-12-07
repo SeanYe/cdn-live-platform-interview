@@ -1,6 +1,6 @@
 # Project 02：直播推拉流实验
 
-> 当前阶段：P0 基础链路。目标是可重复启动 FFmpeg → SRS → HTTP-FLV/HLS 的单机实验，不代表生产直播平台。
+> 当前阶段：P0–P3 实验实现已完成并通过对应 CI 验证；各阶段通过独立堆叠 PR 评审，不代表生产直播平台。
 
 ## 1. 目标与边界
 
@@ -199,8 +199,8 @@ rm -rf data/hls/*
 
 - **P0：**SRS + FFmpeg RTMP 发布、HTTP-FLV/HLS 输出与真实 CI smoke test。
 - **P1：**浏览器双协议播放验证：HTTP-FLV（flv.js/MSE）与 HLS（原生 HLS/hls.js）；真实 Chromium CI 检查解码尺寸、播放时钟增长和协议切换/清理。
-- **P2：**定义并测量首屏时间、端到端延迟、卡顿和恢复时间。
-- **P3：**引入网络限速、时延和丢包，做可复现的弱网对比实验。
+- **P2：**定义并测量浏览器首帧时间、playing 事件与重缓冲指标；不测采集端到屏幕的玻璃到玻璃时延。
+- **P3：**引入网络限速、时延和丢包，做可复现的弱网对比及短时断网恢复实验。
 
 ## 参考资料
 
@@ -229,3 +229,99 @@ P2_SAMPLE_COUNT=5 P2_OBSERVATION_WINDOW_MS=10000 bash scripts/p2-measurement-e2e
 测试按协议交替顺序进行，每种协议至少 5 个样本；CI 输出原始 JSON、p50/p95、均值、Markdown 报告、截图和 Playwright trace。
 
 **解释限制：**该实验只描述指定 Linux/Chromium runner、固定 SRS/FFmpeg 配置和固定观测窗口下的浏览器体验。first-frame 是点击到浏览器首帧回调，不是玻璃到玻璃时延；expectedDisplayTime 是浏览器合成器时间元数据，不是采集时间戳。不得用这些值声称 source-to-display latency 或通用协议排名。
+
+
+## 15. P3 弱网与断网恢复实验
+
+在 P2 的真实 Chromium 播放测量基础上，加入 Linux tc netem 网络整形，分别观测 HTTP-FLV 与 HLS 在受限网络中的首帧、重缓冲和恢复表现。
+
+### 流量隔离与实验档位
+
+- 整形接口：Linux loopback（lo）。
+- 匹配条件：TCP 且源端口或目标端口为播放器 HTTP 端口 8080，因此请求和响应方向均进入 netem。
+- RTMP 推流端口 1935、Docker 管理流量及其他 loopback 端口不匹配该过滤器。
+- 应用整形前必须确认 loopback 使用默认 noqueue root qdisc；若发现已有自定义 root qdisc，脚本会拒绝覆盖。
+- 每个样本前重新创建 qdisc，样本后删除；异常退出时 Python finally 与 Bash trap 都会尝试清理。
+
+| 档位 | 单向时延 | 抖动 | 丢包 | 带宽上限 |
+|---|---:|---:|---:|---:|
+| baseline | 0 ms | 0 ms | 0% | 不限制 |
+| constrained | 80 ms | 20 ms | 0.5% | 2500 kbit/s |
+| poor_mobile | 150 ms | 35 ms | 1.0% | 1600 kbit/s |
+| temporary_outage | 0 ms | 0 ms | 100% | 不限制；持续 4 秒后移除 |
+
+上述值是实验控制参数，不代表某个运营商或真实无线信道的固定特征。
+
+### 运行
+
+~~~bash
+python3 -m pip install -r requirements-browser.txt
+python3 -m playwright install chromium
+bash scripts/p3-weak-network-e2e.sh
+~~~
+
+完整脚本会启动 SRS 与 FFmpeg 合成推流，先运行 P0 协议 smoke test，再通过 Chromium 对两种协议、三个网络档位分别执行 3 个样本。最后对每种协议执行一次 4 秒完全丢包；移除整形后，要求缓冲区末端和 video.currentTime 均至少推进 1 秒，且视频未暂停、没有媒体错误。
+
+运行环境需要 Linux、iproute2（提供 tc）以及可无密码执行 sudo -n tc 的权限。GitHub Actions 使用 Ubuntu runner 并显式安装 iproute2。若权限、qdisc 或过滤器不可用，测试会失败，不会静默退化成普通网络播放。
+
+### 指标与产物
+
+- 延续 P2 的 time_to_first_frame_ms、time_to_playing_ms、rebuffer_count、rebuffer_ms 与 rebuffer_ratio_pct。
+- 每个样本附带 netem qdisc 统计：匹配包数、发送字节数、丢弃包数，以及 qdisc/filter 原始输出。受限档位要求匹配包数大于零，断网恢复场景要求实际观察到丢包。
+- 恢复检查以移除整形时的 video.buffered.end() 为基线，要求缓冲区末端和 video.currentTime 在恢复超时内分别至少再推进 1 秒；仅有数据继续下载但媒体时间没有恢复，不算恢复成功。同时保存断网前、断网期间、恢复时和恢复窗口结束时的播放状态。
+- Artifact 包含 p3-weak-network.json、Markdown 汇总、每档截图、Playwright trace、qdisc/filter 统计、SRS/FFmpeg 日志和协议 smoke test 输出。
+
+### 解释边界
+
+实验只对本地 loopback 上的播放器 HTTP TCP 流量整形，属于可控的单机 TCP 传输扰动，不模拟无线电信道、真实公网路由或运营商队列。首帧与重缓冲仍使用浏览器媒体事件，不是玻璃到玻璃延迟。p95 在每档样本数较小时仅作描述性统计；不同 runner、浏览器、SRS 配置和媒体源可能产生不同结果。不得据此宣称 HTTP-FLV 或 HLS 在所有网络环境下具有普遍优势。
+
+
+**弱网启动失败的记录方式：** 对受限档位，浏览器若报告媒体错误或在启动超时内始终未出现首帧，样本将记录为 `playback_error` 或 `startup_timeout`，同时保留错误信息和 qdisc 命中计数；它不再被误判成测试脚本自身异常。CI 仍要求无整形 baseline 的全部样本能正常播放，且 HTTP-FLV/HLS 两种协议在移除断网整形后均能恢复。这样既保留弱网下的真实失败现象，也不降低基础链路与恢复能力的验收条件。
+
+
+**恢复判据修正：** 短时完全丢包改为 4 秒。移除整形后，必须同时观察到缓冲区末端增长至少 1 秒、媒体时间 `currentTime` 前进至少 1 秒且视频未暂停/无媒体错误；仅缓冲区增长不再计作自动播放恢复。
+
+
+### P3 实测结果（GitHub Actions / 2026-12-07）
+
+本次结果来自最新 P3 PR CI run [47845715192](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47845715192)，对应 commit `a5cd2e1`。环境为 Ubuntu GitHub Actions runner、Chromium、SRS v6.0-r3、FFmpeg 生成的 1280×720@25fps H.264/AAC 测试流；播放器库为 flv.js 1.6.2、hls.js 1.7.4。每个网络档位 × 协议运行 3 个样本，首帧后观测 10 秒。共记录 18 个样本。
+
+| 网络档位 | 协议 | 首帧成功 | 首帧时间 p50/p95 (ms) | playing 时间 p50/p95 (ms) | 重缓冲次数 mean/p95 | 重缓冲时长 mean/p95 (ms) | 重缓冲率 mean/p95 | qdisc 命中/丢弃包 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| baseline | HTTP-FLV | 3/3 | 29.1 / 426.5 | 33.6 / 444.1 | 1.67 / 2.00 | 568.1 / 877.8 | 5.670% / 8.761% | 0 / 0 |
+| baseline | HLS | 3/3 | 61.8 / 79.0 | 54.6 / 55.1 | 0.33 / 1.00 | 5.5 / 16.4 | 0.055% / 0.164% | 0 / 0 |
+| constrained | HTTP-FLV | 3/3 | 1541.9 / 1945.2 | 1551.4 / 2607.7 | 0.33 / 1.00 | 49.3 / 147.9 | 0.492% / 1.476% | 376 / 1 |
+| constrained | HLS | 3/3 | 3179.1 / 4093.1 | 3193.3 / 4099.0 | 1.33 / 2.00 | 3210.5 / 3844.0 | 31.969% / 38.303% | 956 / 4 |
+| poor_mobile | HTTP-FLV | 3/3 | 891.2 / 3329.1 | 2154.6 / 3335.0 | 0.67 / 1.00 | 884.1 / 1809.6 | 8.817% / 18.043% | 322 / 5 |
+| poor_mobile | HLS | 1/3 | 5727.0 / 5727.0 | 5742.2 / 5742.2 | 1.00 / 1.00 | 8010.1 / 8010.1 | 79.690% / 79.690% | 276 / 3 |
+
+说明：
+- 首帧和 playing 时间仅对启动成功样本计算；重缓冲统计仅对完成 10 秒观测窗口的样本计算。poor_mobile/HLS 只有 1 个完成启动的样本，其分位数与均值仅描述该单一样本。
+- poor_mobile/HLS 的 sample 2、3 启动失败，均报告 `Failed to load because no supported source was found.`；两条失败样本完整保留在原始 JSON，不计入成功样本的时延统计。
+- 受限档位的 qdisc 命中/丢弃包数为该档位、该协议 3 个样本汇总；命中计数大于零证明过滤器观察到了播放器 HTTP 流量。
+- 18 个样本全部记录；0 个首帧后的 runtime interruption；0 个未捕获 page error。Chromium console 有 2 条 HTTP 404 日志，对应 poor_mobile/HLS 启动失败期间请求的 HLS TS segment（如 `livestream-77.ts`、`livestream-91.ts`），不是未捕获的页面 JavaScript 异常。
+- p95 使用 nearest-rank；每组 n=3 时 p95 为最大观测值。poor_mobile/HLS 的有效样本数只有 1，因此该行不具有稳定的分位数解释力。
+
+#### 4 秒完全丢包后的恢复
+
+| 协议 | 实测断网时长 (ms) | qdisc 命中/丢弃包 | 缓冲区末端增长 (s) | currentTime 增长 (s) | 恢复观测耗时 (ms) | 自动恢复 |
+|---|---:|---:|---:|---:|---:|---|
+| HTTP-FLV | 4004.7 | 10 / 10 | 6.281 | 1.013 | 3709.6 | 是 |
+| HLS | 4004.0 | 8 / 8 | 6.000 | 1.015 | 1376.8 | 是 |
+
+自动恢复判据是整形移除后，缓冲区末端和媒体时间各推进至少 1 秒、视频保持未暂停且无媒体错误；两种协议均满足。该结果只覆盖约 4 秒的完全丢包，不代表更长断网也能自动恢复。
+
+#### CI 与原始证据
+
+- [P3 弱网实验 — PR run 47845715192](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47845715192)（通过）
+- [P3 弱网实验 — PR Artifact 16072870151](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47845715192/artifacts/16072870151)
+- [P3 弱网实验 — Push run 47845698291](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47845698291)（通过）
+- [P2 Chromium 双协议回归 — PR run 47845715438](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47845715438)（通过）
+- [P0 协议 smoke test — PR run 47845715264](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47845715264)（通过）
+- [Mermaid 文档校验 — PR run 47845715156](https://github.com/SeanYe/cdn-live-platform-interview/actions/runs/47845715156)（通过）
+
+Artifact 保存原始 JSON、Markdown 汇总、6 张档位截图、2 张断网恢复截图、Playwright trace、qdisc/filter 统计、SRS/FFmpeg 日志、HLS 快照及协议 smoke test 日志。
+
+#### 启动与运行中断样本判定
+
+弱网档位下，首帧未出现并报告播放器错误时记为 `startup_failure`；首帧出现后进入 error、paused、解码尺寸清零或观测窗口未持续活动时记为 `runtime_interruption`。两类情况都保留原始状态、错误信息和 qdisc 统计，不包装成测试框架异常。baseline 的所有样本仍必须完整播放，且两种协议的断网恢复检查必须通过。
