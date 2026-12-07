@@ -40,7 +40,7 @@ trap cleanup EXIT
 
 ready=0
 for _ in $(seq 1 30); do
-  if curl -fsS --connect-timeout 1 --max-time 2 "$HTTP_BASE_URL/" >/dev/null 2>&1; then
+  if curl -sS --connect-timeout 1 --max-time 2 "$HTTP_BASE_URL/" >/dev/null 2>&1; then
     ready=1
     break
   fi
