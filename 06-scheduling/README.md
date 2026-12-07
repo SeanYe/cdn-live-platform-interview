@@ -63,6 +63,7 @@
 - [第一百一十九课：DNSSEC 生产运维、密钥生命周期与信任链治理](lesson-119-dnssec-production-operations-key-lifecycle-trust-chain-governance.md)：深入 KSK/ZSK/CSK 与 KASP、HSM 密钥托管、KSK/ZSK 轮换时序、DS/CDS/CDNSKEY 与 RFC 9615 初始信任引导、RFC 5011/9718 Trust Anchor、RFC 8901 多签名、多供应商验证、Go 幂等状态机和故障演练。
 - [第一百二十课：权威 DNS 抗 DDoS 与协议级安全治理](lesson-120-authoritative-dns-ddos-protocol-security-governance.md)：深入 DNS 反射放大、DNS Cookies/RFC 9018、权威 RRL、ANY 最小响应、EDNS UDP 尺寸与 RFC 9715/10001 分片规避、Random QNAME/NXDOMAIN Flood、NSEC3 DoS 成本、TCP/Anycast 容量、Go 有界准入和应急演练。
 - [第一百二十一课：GSLB BGP DDoS 防护：RTBH、FlowSpec 与清洗调度协同](lesson-121-gslb-bgp-ddos-rtbh-flowspec-scrubbing-coordination.md)：深入 Destination/Source RTBH、BLACKHOLE Community 与前缀授权、RFC 8955/8956 FlowSpec 验证及动作冲突、Provider 清洗 VRF/回注、GSLB/Anycast 容量协同、Go 缓解状态机、Lease 撤销和误伤恢复。
+- [第一百二十二课：加密 DNS 与智能调度：DoH、DoT、DoQ、ECS 和 Resolver 感知](lesson-122-encrypted-dns-doh-dot-doq-ecs-resolver-aware-scheduling.md)：深入 DoH/DoT/DoQ 与 DoH over HTTP/3 的传输差异、DNSSEC/传输加密边界、ECS Source/Scope 与隐私、Resolver Egress/Anycast 识别、DDR/DNR/SVCB 发现、ODoH、HTTP/DNS 缓存一致性和置信度驱动的 Resolver-aware GSLB。
 
 ## 学习目标
 
