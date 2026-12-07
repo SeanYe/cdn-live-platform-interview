@@ -51,16 +51,16 @@ BGP 配置通常由 Prefix List、AS_PATH Filter、Community List、Route Map、
 | 起源 | Origin / OriginAS | BGP Origin 属性与 RPKI Origin ASN 概念不可混为一谈 |
 | 社区 | Standard / Extended / Large Community | 多值集合，明确添加、删除、替换和 well-known 语义 |
 | 属性 | LOCAL_PREF、MED、NEXT_HOP、Origin Code 等 | 区分入站可修改属性和出站策略动作 |
-| RPKI | Valid / Invalid / NotFound / Unknown | 记录 VRP 快照版本与验证时点 |
-| 传播标记 | OTC、内部 provenance tag | 保留来源与传播方向所需的标记 |
+| RPKI | Valid / Invalid / NotFound + 本地数据状态 | 标准验证结果与 VRP 数据新鲜度分开记录 |
+| 传播标记 | OTC、内部 provenance metadata | provenance 是控制面旁路元数据，不是通用 BGP Path Attribute |
 | 作用域 | Neighbor、Role、VRF、Service、PoP | 用于确定策略在哪个会话和实例上生效 |
 
 **重要区分：**
 - BGP ORIGIN 属性是 IGP/EGP/Incomplete 三种路径起源类型之一；RPKI 的 Origin Validation 则用路由前缀、长度和 Origin ASN 对照 VRP。两者不是同一个字段。
-- RPKI NotFound 不等同于 Invalid；验证器不可用或数据过期导致的 Unknown 也不能被静默映射成 NotFound。
+- RPKI 的 Valid/Invalid/NotFound 是核心验证结果；验证器不可用、缓存过期或数据链路中断，应在控制面另记为 Unknown/Stale/Unavailable 等数据状态，不能混成 NotFound。
 - AS_PATH 不能总是被当作简单字符串处理；正则表达式的厂商方言、AS_SET、联盟段及路径规范化都可能影响匹配。
 - Community 是多值属性；set community 在不同平台和命令形式下可能表示替换而不是追加，必须以设备版本语义为准。
-- 一个 Prefix 的来源、Origin ASN 和传播关系是不同维度。仅看 Prefix 与 Origin ASN 不足以证明它被授权传播给某个邻居。
+- 一个 Prefix 的来源、Origin ASN 和传播关系是不同维度。仅看 Prefix 与 Origin ASN 不足以证明它被授权传播给某个邻居。内部 provenance 应由控制面与设备路由状态关联维护；它不是通用 BGP Path Attribute，也不能假设会自动跨外部 AS 传播。
 
 ### 2.2 策略分析的输入闭包
 
