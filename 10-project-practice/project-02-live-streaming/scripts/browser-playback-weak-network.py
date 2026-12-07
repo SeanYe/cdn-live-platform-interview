@@ -122,15 +122,69 @@ def video_state(page) -> dict[str, float | bool]:
     }""")
 
 
-def wait_playing(page) -> None:
-    page.wait_for_function("""() => {
-      const s = document.querySelector("#player-status");
-      const m = window.__p2Metrics && window.__p2Metrics.snapshot();
-      const v = document.querySelector("#video");
-      return s && s.dataset.state === "playing" && m && m.time_to_first_frame_ms !== null &&
-        v.videoWidth > 0 && v.videoHeight > 0 && !v.paused;
-    }""", timeout=PLAY_TIMEOUT_MS)
+def wait_startup_outcome(page) -> dict[str, object]:
+    """Return a successful start, an observed media error, or a bounded timeout."""
+    started = time.perf_counter()
+    outcome = "startup_timeout"
+    try:
+        page.wait_for_function("""() => {
+          const status = document.querySelector("#player-status");
+          const metrics = window.__p2Metrics && window.__p2Metrics.snapshot();
+          const video = document.querySelector("#video");
+          const error = document.querySelector("#error-message");
+          const playing = status && status.dataset.state === "playing" &&
+            metrics && metrics.time_to_first_frame_ms !== null &&
+            video.videoWidth > 0 && video.videoHeight > 0 && !video.paused;
+          const failed = (status && status.dataset.state === "error") ||
+            (video && video.error !== null) ||
+            (error && !error.hidden && error.textContent.trim().length > 0);
+          return Boolean(playing || failed);
+        }""", timeout=PLAY_TIMEOUT_MS)
+        state = page.evaluate("""() => {
+          const status = document.querySelector("#player-status");
+          const video = document.querySelector("#video");
+          const error = document.querySelector("#error-message");
+          return {
+            state: status ? status.dataset.state : "unknown",
+            error: error ? error.textContent.trim() : "",
+            media_error_code: video && video.error ? video.error.code : null,
+            paused: video ? video.paused : true
+          };
+        }""")
+        outcome = "started" if state["state"] == "playing" and not state["paused"] else "playback_error"
+    except PlaywrightError:
+        state = page.evaluate("""() => {
+          const status = document.querySelector("#player-status");
+          const video = document.querySelector("#video");
+          const error = document.querySelector("#error-message");
+          return {
+            state: status ? status.dataset.state : "unknown",
+            error: error ? error.textContent.trim() : "",
+            media_error_code: video && video.error ? video.error.code : null,
+            paused: video ? video.paused : true
+          };
+        }""")
+        if state["state"] == "error" or state["media_error_code"] is not None or state["error"]:
+            outcome = "playback_error"
+    return {
+        "outcome": outcome,
+        "elapsed_ms": (time.perf_counter() - started) * 1000,
+        "player_state": state["state"],
+        "start_error": state["error"] or (
+            f"HTMLMediaElement error code {state['media_error_code']}"
+            if state["media_error_code"] is not None else None
+        ),
+        "media_error_code": state["media_error_code"],
+    }
 
+
+def wait_playing(page) -> None:
+    result = wait_startup_outcome(page)
+    if result["outcome"] != "started":
+        raise RuntimeError(
+            f"Playback did not start for recovery scenario: {result['outcome']}; "
+            f"{result.get('start_error') or 'no terminal media error was reported'}"
+        )
 
 def stop(page) -> None:
     button = page.locator("#stop-button")
@@ -141,38 +195,77 @@ def stop(page) -> None:
 
 
 def summarize(items: list[dict[str, object]]) -> dict[str, object]:
-    def vals(key: str) -> list[float]:
-        return [float(x[key]) for x in items]
-    fields = {}
-    for key in ("time_to_first_frame_ms", "time_to_playing_ms"):
-        fields[key] = {"p50": statistics.median(vals(key)), "p95": percentile(vals(key), .95)}
-    for key in ("rebuffer_count", "rebuffer_ms", "rebuffer_ratio_pct"):
-        fields[key] = {"mean": statistics.mean(vals(key)), "p95": percentile(vals(key), .95)}
-    fields["qdisc_matched_packets"] = {"total": sum(vals("qdisc_matched_packets"))}
-    fields["qdisc_dropped_packets"] = {"total": sum(vals("qdisc_dropped_packets"))}
-    fields["sample_count"] = len(items)
-    return fields
+    successful = [item for item in items if item["playback_success"]]
+    failed = [item for item in items if not item["playback_success"]]
 
+    def values(key: str) -> list[float]:
+        return [float(item[key]) for item in successful if item.get(key) is not None]
+
+    fields: dict[str, object] = {
+        "sample_count": len(items),
+        "playback_success_count": len(successful),
+        "startup_failure_count": len(failed),
+        "playback_success_rate_pct": (len(successful) / len(items) * 100) if items else 0.0,
+        "startup_outcomes": {
+            outcome: sum(1 for item in items if item["startup_outcome"] == outcome)
+            for outcome in ("started", "playback_error", "startup_timeout")
+        },
+    }
+    for key in ("time_to_first_frame_ms", "time_to_playing_ms"):
+        found = values(key)
+        fields[key] = {
+            "p50": statistics.median(found) if found else None,
+            "p95": percentile(found, .95) if found else None,
+        }
+    for key in ("rebuffer_count", "rebuffer_ms", "rebuffer_ratio_pct"):
+        found = values(key)
+        fields[key] = {
+            "mean": statistics.mean(found) if found else None,
+            "p95": percentile(found, .95) if found else None,
+        }
+    fields["qdisc_matched_packets"] = {
+        "total": sum(float(item["qdisc_matched_packets"]) for item in items)
+    }
+    fields["qdisc_dropped_packets"] = {
+        "total": sum(float(item["qdisc_dropped_packets"]) for item in items)
+    }
+    return fields
 
 def weak_sample(page, tc: Netem, profile: dict[str, object], protocol: str, index: int) -> dict[str, object]:
     tc.apply(profile)
     try:
         page.locator("#protocol").select_option(protocol)
         page.locator("#play-button").click()
-        wait_playing(page)
-        page.wait_for_timeout(WINDOW_MS)
+        startup = wait_startup_outcome(page)
+        if startup["outcome"] == "started":
+            page.wait_for_timeout(WINDOW_MS)
         active = playback_metrics(page)
-        if active["video_width"] <= 0 or active["video_height"] <= 0 or active["paused"]:
-            raise RuntimeError(f"{profile['name']}/{protocol}: decoded playback not active")
-        if active["observation_window_ms"] < WINDOW_MS - 500:
-            raise RuntimeError(f"{profile['name']}/{protocol}: observation window too short")
         qstats = tc.snapshot()
         if profile["name"] != "baseline" and qstats["matched_packets"] <= 0:
             raise RuntimeError(f"{profile['name']}/{protocol}: qdisc did not match player traffic")
-        if active["time_to_first_frame_ms"] is None or active["time_to_playing_ms"] is None:
-            raise RuntimeError(f"{profile['name']}/{protocol}: missing playback timing")
+
+        playback_success = startup["outcome"] == "started"
+        if profile["name"] == "baseline" and not playback_success:
+            raise RuntimeError(
+                f"Baseline {protocol} playback must start; observed {startup['outcome']}: "
+                f"{startup.get('start_error') or 'startup timeout'}"
+            )
+        if playback_success:
+            if active["video_width"] <= 0 or active["video_height"] <= 0 or active["paused"]:
+                raise RuntimeError(f"{profile['name']}/{protocol}: decoded playback not active")
+            if active["observation_window_ms"] < WINDOW_MS - 500:
+                raise RuntimeError(f"{profile['name']}/{protocol}: observation window too short")
+            if active["time_to_first_frame_ms"] is None or active["time_to_playing_ms"] is None:
+                raise RuntimeError(f"{profile['name']}/{protocol}: missing playback timing")
+
         return {
             "profile": profile["name"], "protocol": protocol, "sample": index + 1,
+            "playback_success": playback_success,
+            "startup_outcome": startup["outcome"],
+            "startup_observation_ms": startup["elapsed_ms"],
+            "terminal_player_state": startup["player_state"],
+            "start_error": startup["start_error"],
+            "media_error_code": startup["media_error_code"],
             "time_to_first_frame_ms": active["time_to_first_frame_ms"],
             "time_to_playing_ms": active["time_to_playing_ms"],
             "rebuffer_count": active["rebuffer_count"], "rebuffer_ms": active["rebuffer_ms"],
@@ -187,7 +280,6 @@ def weak_sample(page, tc: Netem, profile: dict[str, object], protocol: str, inde
     finally:
         tc.clear()
         stop(page)
-
 
 def outage_test(page, tc: Netem, protocol: str) -> dict[str, object]:
     tc.clear()
@@ -234,15 +326,20 @@ def outage_test(page, tc: Netem, protocol: str) -> dict[str, object]:
 
 
 def write_summary(report: dict[str, object]) -> None:
+    def fmt(value: object, digits: int = 1) -> str:
+        return "-" if value is None else f"{float(value):.{digits}f}"
+
     lines = [
         "# Project 02 P3 Weak-Network Experiment", "",
         f"- Created: {report['created_at']}", f"- Browser: {report['browser']}",
         f"- Player endpoint: {report['player_url']}", f"- Samples per protocol/profile: {SAMPLE_COUNT}",
-        f"- Observation window: {WINDOW_MS} ms after first frame",
-        f"- Scope: loopback TCP port {PORT}; request and response directions; RTMP 1935 excluded", "",
+        f"- Observation window after first frame: {WINDOW_MS} ms",
+        f"- Scope: loopback TCP port {PORT}; request and response directions; RTMP 1935 excluded",
+        "- A media startup error or timeout in an impaired profile is recorded as an outcome, not hidden as a harness timeout.",
+        "- All baseline samples and both outage-recovery checks must succeed for CI to pass.", "",
         "## Playback measurements", "",
-        "| Profile | Protocol | n | First-frame p50/p95 (ms) | Playing p50/p95 (ms) | Rebuffer count mean/p95 | Rebuffer ms mean/p95 | Rebuffer ratio mean/p95 | qdisc matched | dropped |",
-        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "| Profile | Protocol | Samples | Started | Startup failures | First-frame p50/p95 (ms) | Playing p50/p95 (ms) | Rebuffer count mean/p95 | Rebuffer ms mean/p95 | Rebuffer ratio mean/p95 | qdisc matched | dropped |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for profile in ("baseline", "constrained", "poor_mobile"):
         for protocol in ("flv", "hls"):
@@ -251,12 +348,29 @@ def write_summary(report: dict[str, object]) -> None:
                 continue
             lines.append(
                 f"| {profile} | {protocol} | {s['sample_count']} | "
-                f"{s['time_to_first_frame_ms']['p50']:.1f}/{s['time_to_first_frame_ms']['p95']:.1f} | "
-                f"{s['time_to_playing_ms']['p50']:.1f}/{s['time_to_playing_ms']['p95']:.1f} | "
-                f"{s['rebuffer_count']['mean']:.2f}/{s['rebuffer_count']['p95']:.2f} | "
-                f"{s['rebuffer_ms']['mean']:.1f}/{s['rebuffer_ms']['p95']:.1f} | "
-                f"{s['rebuffer_ratio_pct']['mean']:.3f}%/{s['rebuffer_ratio_pct']['p95']:.3f}% | "
-                f"{s['qdisc_matched_packets']['total']} | {s['qdisc_dropped_packets']['total']} |")
+                f"{s['playback_success_count']} | {s['startup_failure_count']} | "
+                f"{fmt(s['time_to_first_frame_ms']['p50'])}/{fmt(s['time_to_first_frame_ms']['p95'])} | "
+                f"{fmt(s['time_to_playing_ms']['p50'])}/{fmt(s['time_to_playing_ms']['p95'])} | "
+                f"{fmt(s['rebuffer_count']['mean'], 2)}/{fmt(s['rebuffer_count']['p95'], 2)} | "
+                f"{fmt(s['rebuffer_ms']['mean'])}/{fmt(s['rebuffer_ms']['p95'])} | "
+                f"{fmt(s['rebuffer_ratio_pct']['mean'], 3)}%/{fmt(s['rebuffer_ratio_pct']['p95'], 3)}% | "
+                f"{s['qdisc_matched_packets']['total']} | {s['qdisc_dropped_packets']['total']} |"
+            )
+    lines += ["", "### Startup failures captured", ""]
+    failures = [
+        item for item in report.get("raw_samples", [])
+        if not item.get("playback_success")
+    ]
+    if failures:
+        for item in failures:
+            lines.append(
+                f"- {item['profile']} / {item['protocol']} / sample {item['sample']}: "
+                f"{item['startup_outcome']} after {item['startup_observation_ms']:.0f} ms; "
+                f"media error code={item.get('media_error_code')}; "
+                f"error={item.get('start_error') or 'no terminal media error'}"
+            )
+    else:
+        lines.append("- No startup failures were observed.")
     lines += ["", "## Outage recovery", "",
         "| Protocol | Outage ms | matched packets | dropped packets | buffered-end growth s | recovery wait ms | recovered |",
         "|---|---:|---:|---:|---:|---:|---|"]
@@ -269,12 +383,12 @@ def write_summary(report: dict[str, object]) -> None:
     lines += ["", "## Interpretation limits", "",
         "- Linux tc/netem shapes TCP packets on the local player HTTP port; this is not a radio/network-emulator model.",
         "- qdisc counters are preserved per sample; non-zero matched packets prove that the filter saw traffic.",
+        "- Startup errors in impaired profiles are observed outcomes and remain visible in raw JSON and this report.",
         "- Startup/rebuffer metrics are browser media events, not capture-to-display or glass-to-glass latency.",
         "- p95 uses nearest rank; small sample counts make it descriptive rather than a stable population estimate.",
         "- Results characterize this Linux runner, Chromium, SRS and FFmpeg configuration only; no universal protocol ranking follows.", "",
         "See p3-weak-network.json for raw samples, qdisc/filter output, recovery snapshots and browser errors.", ""]
     (ARTIFACT_DIR / "p3-weak-network-summary.md").write_text("\n".join(lines), encoding="utf-8")
-
 
 def main() -> int:
     ARTIFACT_DIR.mkdir(parents=True, exist_ok=True)
@@ -340,8 +454,21 @@ def main() -> int:
                 page.screenshot(path=str(ARTIFACT_DIR / f"p3-recovery-{protocol}.png"), full_page=True)
             report["recovery"] = recovery
             report["console_errors"], report["page_errors"] = console_errors, page_errors
-            passed = (len(samples) == len(PROFILES) * SAMPLE_COUNT * 2
-                      and all(x["passed"] for x in recovery) and not page_errors)
+            baseline_ok = all(
+                item["playback_success"]
+                for item in samples if item["profile"] == "baseline"
+            ) and sum(1 for item in samples if item["profile"] == "baseline") == SAMPLE_COUNT * 2
+            shaped_ok = all(
+                item["qdisc_matched_packets"] > 0
+                for item in samples if item["profile"] != "baseline"
+            )
+            passed = (
+                len(samples) == len(PROFILES) * SAMPLE_COUNT * 2
+                and baseline_ok
+                and shaped_ok
+                and all(item["passed"] for item in recovery)
+                and not page_errors
+            )
             report["passed"] = passed
             failure = None if passed else "One or more weak-network or outage-recovery acceptance checks failed."
             exit_code = 0 if passed else 1
