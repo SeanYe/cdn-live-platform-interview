@@ -21,7 +21,7 @@
 
 ```mermaid
 flowchart LR
-    FFmpeg["FFmpeg lavfi 测试源\\nH.264 + AAC"] -->|"RTMP / TCP 1935"| SRS["SRS 6.0-r3"]
+    FFmpeg["FFmpeg lavfi 测试源<br/>H.264 + AAC"] -->|"RTMP / TCP 1935"| SRS["SRS 6.0-r3"]
     SRS -->|"HTTP-FLV / TCP 8080"| FLV["HTTP-FLV 播放端"]
     SRS -->|"HLS playlist + TS / TCP 8080"| HLS["HLS 播放端"]
 ```
@@ -54,7 +54,7 @@ flowchart LR
 docker compose version
 ffmpeg -version
 ffmpeg -hide_banner -encoders | grep libx264
-ffmpeg -hide_banner -filters | grep lavfi
+ffmpeg -hide_banner -devices | grep lavfi
 ffprobe -version
 python3 --version
 ```

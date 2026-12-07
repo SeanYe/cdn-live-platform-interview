@@ -35,7 +35,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-"${COMPOSE[@]}" config --quiet
+"${COMPOSE[@]}" config -q
 "${COMPOSE[@]}" up -d srs
 
 ready=0
