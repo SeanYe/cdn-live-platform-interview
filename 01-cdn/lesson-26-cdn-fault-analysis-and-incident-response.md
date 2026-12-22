@@ -314,3 +314,7 @@ DNS TTL、连接复用和客户端缓存会影响流量迁移速度，调度策�
 - 责任人、改进项、截止时间和回归验证方式。
 
 复盘应聚焦系统机制和可验证的改进项，不应只停留在“加强监控”“提高稳定性”等笼统结论。
+
+## 进阶组合演练
+
+建议在掌握本课的基础故障定位后，继续完成[第三十课：CDN 组合故障推演](lesson-30-composite-cdn-incident-drills.md)，训练 PURGE 消费丢应用、Redis Failover、Edge 离线恢复、Parent 旧对象回填以及 Origin Storm 的联合诊断。
