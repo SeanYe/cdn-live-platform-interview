@@ -259,6 +259,8 @@ INSERT INTO outbox (
 COMMIT;
 ~~~
 
+生产实现必须检查前面的 UPDATE 是否恰好影响一行。若影响 0 行，说明版本已被其他事务推进或状态不符合预期，应回滚本事务并重新读取状态，不能继续插入一个没有成功提交的 epoch 事件。若使用数据库行锁，也要在同一事务内读取并计算下一版本。
+
 事务提交后，由独立 dispatcher 扫描未发布 outbox 记录，发送到消息系统，确认后标记已发布。
 
 这样可以避免“资源状态提交了，但事件没有持久记录”的双写窗口。Outbox dispatcher 仍可能重复发送，因此消费者必须幂等；事件顺序也需要明确设计。参考：[AWS Transactional Outbox Pattern](https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html)。
