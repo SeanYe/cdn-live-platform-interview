@@ -150,7 +150,7 @@ E17 在 09:58 离线，磁盘缓存中仍有：
 ~~~text
 local purge_epoch = 77
 cached origin_revision = 410
-lease expiry = 10:00:20
+lease expiry = 10:00:05
 ~~~
 
 10:00:10 节点重启。它的启动代码先启动请求服务，过一段时间才拉取权威版本。
