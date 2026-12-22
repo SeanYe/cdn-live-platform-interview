@@ -68,3 +68,4 @@
 19. [第二十八课：CDN 全球系统设计综合实战](lesson-28-global-cdn-comprehensive-system-design.md)：综合练习全球 DNS/GSLB 调度、权威 DNS 高可用、缓存与网络质量、区域容量规划、流量迁移和成本优化。
 20. [进阶补充：HTTP 缓存判定、Age 计算与重新验证](advanced-http-cache-semantics.md)：深入 shared cache 存储条件、请求/响应指令、freshness 优先级、Age 算法、Vary、304 验证与 stale 约束。
 21. [实战训练：HTTP 缓存响应头判定](http-cache-header-lab.md)：通过 Age、max-age、s-maxage、SWR、ETag 和 304 的完整请求/响应案例练习缓存决策。
+22. [第二十九课：CDN 缓存失效一致性与 PURGE 竞态](lesson-29-cache-invalidation-consistency-and-purge-races.md)：深入 purge_epoch 与 origin_revision、Transactional Outbox、节点幂等应用、多级缓存屏障、离线 Lease 和收敛验收。
