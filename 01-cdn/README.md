@@ -66,3 +66,4 @@
 17. [第二十六课：CDN 真实故障场景深度分析与应急处置](lesson-26-cdn-fault-analysis-and-incident-response.md)：掌握缓存雪崩、回源风暴、配置错误扩散、Edge 大规模故障，以及综合指标排查、五分钟止损和故障复盘。
 18. [第二十七课：CDN 可观测性与故障自动化](lesson-27-cdn-observability-and-automated-incident-response.md)：掌握 Metrics、Logs、Traces、告警关联、根因定位、节点自动摘除、自动化安全边界和恢复验证。
 19. [第二十八课：CDN 全球系统设计综合实战](lesson-28-global-cdn-comprehensive-system-design.md)：综合练习全球 DNS/GSLB 调度、权威 DNS 高可用、缓存与网络质量、区域容量规划、流量迁移和成本优化。
+20. [进阶补充：HTTP 缓存判定、Age 计算与重新验证](advanced-http-cache-semantics.md)：深入 shared cache 存储条件、请求/响应指令、freshness 优先级、Age 算法、Vary、304 验证与 stale 约束。
