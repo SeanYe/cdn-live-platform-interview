@@ -206,3 +206,7 @@ NORMAL
 - 自动化动作是否幂等、限速、可审计、可回滚？
 - 是否定义自动停止条件和人工接管流程？
 - 是否有恢复验证和故障复盘责任人？
+
+## 进阶组合演练
+
+建议在掌握本课的基础故障定位后，继续完成[第三十课：CDN 组合故障推演](lesson-30-composite-cdn-incident-drills.md)，训练 PURGE 消费丢应用、Redis Failover、Edge 离线恢复、Parent 旧对象回填以及 Origin Storm 的联合诊断。
