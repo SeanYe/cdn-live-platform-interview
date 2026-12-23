@@ -66,3 +66,7 @@
 - [第六十一课：Linux 与 Go/Java 服务性能联动排障](lesson-61-linux-go-java-runtime-performance-diagnostics.md)：串联 Go GMP、JVM、GC、线程、堆外内存、cgroup、CPU/内存/网络指标与业务 P99。
 - [第六十二课：Go/Java 高并发服务容量建模与性能压测](lesson-62-go-java-capacity-modeling-load-testing.md)：掌握 Little's Law、单机资源预算、Go/Java 并发边界、开环/闭环压测、容量拐点与 N+1 集群容量推导。
 
+
+## 网络深度专项补充
+
+- [Linux 网络深度专项补充索引](network-deep-dive/README.md)：独立于正式 Linux 课程编号，串联发送路径/接收路径时延归因、分层丢包、eBPF 事件关联、网络性能基准测试和 CDN Edge 综合故障演练。该系列专项编号 54–58，不覆盖本模块正式第 54–58 课。
